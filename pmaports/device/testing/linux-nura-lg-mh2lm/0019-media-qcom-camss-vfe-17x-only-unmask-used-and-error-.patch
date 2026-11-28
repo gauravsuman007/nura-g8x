@@ -1,0 +1,56 @@
+From 3936dc68ac8c4cb1790f8680b0e4f27750b6ed0d Mon Sep 17 00:00:00 2001
+From: Nura G8x <nura-g8x@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 18:06:21 +0100
+Subject: [PATCH 19/19] media: qcom: camss: vfe-17x: only unmask used and error
+ interrupts
+
+All IRQ_STATUS_1 sources were unmasked. On a stream that got no data,
+bit 2 stayed asserted and fired about 550000 interrupts. Unmask the
+sources the driver handles plus the error set of the downstream driver.
+Also fix the RDI SOF mask bits and test RDI SOF in status1.
+---
+ drivers/media/platform/qcom/camss/camss-vfe-17x.c | 14 +++++++++++---
+ 1 file changed, 11 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/media/platform/qcom/camss/camss-vfe-17x.c b/drivers/media/platform/qcom/camss/camss-vfe-17x.c
+index e5ee7e7..56bf3b3 100644
+--- a/drivers/media/platform/qcom/camss/camss-vfe-17x.c
++++ b/drivers/media/platform/qcom/camss/camss-vfe-17x.c
+@@ -55,7 +55,8 @@
+ #define		MASK_1_VIOLATION			BIT(7)
+ #define		MASK_1_BUS_BDG_HALT_ACK			BIT(8)
+ #define		MASK_1_IMAGE_MASTER_n_BUS_OVERFLOW(n)	BIT((n) + 9)
+-#define		MASK_1_RDI_SOF(n)			BIT((n) + 29)
++#define		MASK_1_RDI_SOF(n)			BIT((n) + 27)
++#define		MASK_1_ERRORS				0x0fff7e80
+ 
+ #define VFE_IRQ_CLEAR_0					(0x064)
+ #define VFE_IRQ_CLEAR_1					(0x068)
+@@ -286,7 +287,14 @@ static inline void vfe_reg_update_clear(struct vfe_device *vfe,
+ static void vfe_enable_irq_common(struct vfe_device *vfe)
+ {
+ 	vfe_reg_set(vfe, VFE_IRQ_MASK_0, ~0u);
+-	vfe_reg_set(vfe, VFE_IRQ_MASK_1, ~0u);
++	/*
++	 * Only the IRQ_STATUS_1 sources the driver uses or that report errors
++	 * (the error set of Qualcomm's VFE 170 driver). Unused sources such as
++	 * bit 2 can stay asserted on a stream that gets no data and then fire
++	 * hundreds of thousands of interrupts.
++	 */
++	vfe_reg_set(vfe, VFE_IRQ_MASK_1, MASK_1_ERRORS | MASK_1_BUS_BDG_HALT_ACK |
++		    MASK_1_RDI_SOF(0) | MASK_1_RDI_SOF(1) | MASK_1_RDI_SOF(2));
+ 
+ 	writel_relaxed(~0u, vfe->base + VFE_BUS_IRQ_MASK(0));
+ 	writel_relaxed(~0u, vfe->base + VFE_BUS_IRQ_MASK(1));
+@@ -356,7 +364,7 @@ static irqreturn_t vfe_isr(int irq, void *dev)
+ 			vfe->isr_ops.reg_update(vfe, i);
+ 
+ 	for (i = VFE_LINE_RDI0; i < vfe->res->line_num; i++)
+-		if (status0 & STATUS_1_RDI_SOF(i))
++		if (status1 & STATUS_1_RDI_SOF(i))
+ 			vfe->isr_ops.sof(vfe, i);
+ 
+ 	for (i = 0; i < MSM_VFE_COMPOSITE_IRQ_NUM; i++)
+-- 
+2.50.1 (Apple Git-155)
+

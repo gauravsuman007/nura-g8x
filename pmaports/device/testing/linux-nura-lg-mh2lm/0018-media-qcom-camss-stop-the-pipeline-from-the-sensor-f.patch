@@ -1,0 +1,61 @@
+From 1daee748bcbcfbe5e181daa1755a79cdaa12e7ac Mon Sep 17 00:00:00 2001
+From: Nura G8x <nura-g8x@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 18:06:21 +0100
+Subject: [PATCH 18/19] media: qcom: camss: stop the pipeline from the sensor
+ first
+
+video_stop_streaming() walked from the video node towards the sensor, so
+the VFE was stopped and reset while the sensor, CSIPHY and CSID were
+still sending data into it. Stop the source first.
+---
+ .../media/platform/qcom/camss/camss-video.c   | 20 +++++++++++--------
+ 1 file changed, 12 insertions(+), 8 deletions(-)
+
+diff --git a/drivers/media/platform/qcom/camss/camss-video.c b/drivers/media/platform/qcom/camss/camss-video.c
+index 831486e..f6af32a 100644
+--- a/drivers/media/platform/qcom/camss/camss-video.c
++++ b/drivers/media/platform/qcom/camss/camss-video.c
+@@ -292,13 +292,14 @@ static void video_stop_streaming(struct vb2_queue *q)
+ {
+ 	struct camss_video *video = vb2_get_drv_priv(q);
+ 	struct video_device *vdev = &video->vdev;
++	struct v4l2_subdev *path[8];
+ 	struct media_entity *entity;
+ 	struct media_pad *pad;
+-	struct v4l2_subdev *subdev;
++	int n = 0;
+ 	int ret;
+ 
+ 	entity = &vdev->entity;
+-	while (1) {
++	while (n < ARRAY_SIZE(path)) {
+ 		pad = &entity->pads[0];
+ 		if (!(pad->flags & MEDIA_PAD_FL_SINK))
+ 			break;
+@@ -308,14 +309,17 @@ static void video_stop_streaming(struct vb2_queue *q)
+ 			break;
+ 
+ 		entity = pad->entity;
+-		subdev = media_entity_to_v4l2_subdev(entity);
+-
+-		ret = v4l2_subdev_call(subdev, video, s_stream, 0);
++		path[n++] = media_entity_to_v4l2_subdev(entity);
++	}
+ 
+-		if (ret) {
++	/*
++	 * Stop from the source: sensor, CSIPHY, CSID, then VFE. Stopping the
++	 * VFE first resets it while data is still arriving.
++	 */
++	while (n--) {
++		ret = v4l2_subdev_call(path[n], video, s_stream, 0);
++		if (ret)
+ 			dev_err(video->camss->dev, "Video pipeline stop failed: %d\n", ret);
+-			return;
+-		}
+ 	}
+ 
+ 	video_device_pipeline_stop(vdev);
+-- 
+2.50.1 (Apple Git-155)
+

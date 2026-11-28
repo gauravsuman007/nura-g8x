@@ -1,0 +1,39 @@
+From 313a7cb4b824aa37cd41ecae9f48028eaae24716 Mon Sep 17 00:00:00 2001
+From: Nura G8x <nura-g8x@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 18:06:21 +0100
+Subject: [PATCH 17/19] media: qcom: camss: stop the CSID on stream off
+
+csid_set_stream() only called configure_stream() while need_vc_update
+was set, which the stream start clears. The CSID was therefore never
+told to stop. Its reset on the next power up keeps the registers.
+
+Seen on SM8150 (LG G8x): reopening a camera soon after a capture could
+deliver no frames.
+---
+ drivers/media/platform/qcom/camss/camss-csid.c | 9 +++++++--
+ 1 file changed, 7 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/media/platform/qcom/camss/camss-csid.c b/drivers/media/platform/qcom/camss/camss-csid.c
+index ed18204..0c50b84 100644
+--- a/drivers/media/platform/qcom/camss/camss-csid.c
++++ b/drivers/media/platform/qcom/camss/camss-csid.c
+@@ -775,9 +775,14 @@ static int csid_set_stream(struct v4l2_subdev *sd, int enable)
+ 			return -ENOLINK;
+ 	}
+ 
+-	if (csid->phy.need_vc_update) {
++	/*
++	 * Also configure on stream off, to stop the receiver. The reset on the
++	 * next power up preserves the registers, so a receiver left enabled
++	 * stays enabled while the camera top power domain is on.
++	 */
++	if (!enable || csid->phy.need_vc_update) {
+ 		csid->res->hw_ops->configure_stream(csid, enable);
+-		csid->phy.need_vc_update = false;
++		csid->phy.need_vc_update = !enable;
+ 	}
+ 
+ 	return 0;
+-- 
+2.50.1 (Apple Git-155)
+

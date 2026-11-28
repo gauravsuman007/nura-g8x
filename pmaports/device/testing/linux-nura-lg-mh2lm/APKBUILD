@@ -6,7 +6,7 @@
 _flavor="nura-lg-mh2lm"
 pkgname=linux-$_flavor
 pkgver=7.0.0
-pkgrel=14
+pkgrel=15
 pkgdesc="Mainline kernel for the LG G8x ThinQ (SM8150) with Nura G8x drivers"
 arch="aarch64"
 _carch="arm64"
@@ -52,6 +52,10 @@ source="
 	0014-wifi-ath10k-keep-msa-assigned-across-modem-crash.patch
 	0015-wifi-ath10k-no-sta-vdev-stop-while-another-started.patch
 	0016-wifi-ath10k-reject-peer-on-two-vdevs.patch
+	0017-media-qcom-camss-stop-the-CSID-on-stream-off.patch
+	0018-media-qcom-camss-stop-the-pipeline-from-the-sensor-f.patch
+	0019-media-qcom-camss-vfe-17x-only-unmask-used-and-error-.patch
+	0020-media-qcom-camss-stop-started-subdevs-when-a-stream-.patch
 	config-$_flavor.$arch
 "
 builddir="$srcdir/linux-$_tag"
@@ -99,5 +103,9 @@ f008fc98b67379953b3ea9614875e33a4ed7da72cfb597c1ef5389bc1b74d1c63dce36304ae8c766
 6f25a7038316fe812e35a60973fdb25c920c0f6dd48fe2e64233fba1b701f9d00ab8d543be58733f08daab7d17dab0effd11827e5f32d125bbc8b89735de3c01  0014-wifi-ath10k-keep-msa-assigned-across-modem-crash.patch
 fabf0762b949ba11ad5a638aca5e43ef33bdc11821701f9c2aecfba50d6e0e72cfe744910b387a81521f305111c741e901bb52745108f2f207211b1500c2300a  0015-wifi-ath10k-no-sta-vdev-stop-while-another-started.patch
 77b61fbfd298b8e5ba183d5ce955db3f93fff5b494bb07088527bd168e68271b768daa09c78718c61415f9facfa56d55ca0648b28f67a273d20694dcc6e7c4c1  0016-wifi-ath10k-reject-peer-on-two-vdevs.patch
-4cb8e878b4a2a7804756537b975c97443be831849132dc2ed49b6f35a248f769e71e0f3aac798dc283ec7254276b00267aa3eab4a3d97f91f3c42e9b4e038c19  config-nura-lg-mh2lm.aarch64
+2dc351f5874ba93242aef195b2f220166734bbaa0d55c5c7b2017eed384e136560a2934401ca2ef1da60d15b6cec86042a38fcaac109de33a538f7f282ba8998  0017-media-qcom-camss-stop-the-CSID-on-stream-off.patch
+3faa7ccb73cb49738beaaa801a5bcc41034d8f29be4615c1a51afeb3c9f3600e27fe79e98aeb63c559b91df2e88556ce8512eb22853f077d922b5daa713604eb  0018-media-qcom-camss-stop-the-pipeline-from-the-sensor-f.patch
+cc51a68406713c361e0a0c74e589b996375029505dcfbf4f8e98af82f09617b72628f970309f40498157b8c3a4be1855d519d034cc32f30325b0d4cf73b53a96  0019-media-qcom-camss-vfe-17x-only-unmask-used-and-error-.patch
+b180ac06f057b14053a1e6aefbad3e7a4f4eb6cfe1ced62b8bc3c5accfdf9a9daf076de980e5a2df9aa9df36de0240061b4c0eaaf23c83e2433338ea8e8d6da9  0020-media-qcom-camss-stop-started-subdevs-when-a-stream-.patch
+0fdc89b45105045a7755b31d1019f2fe7b02beab6cb5a50ca44cea9fe42605e9462f089673508c6fe1d4fb20c153b7159d1b479fd787bb3c7f321e2d99f5fbe8  config-nura-lg-mh2lm.aarch64
 "

@@ -1,0 +1,48 @@
+From 70d3a709d29d330fd9e89640dd5eeeac46c97a4e Mon Sep 17 00:00:00 2001
+From: Nura G8x <nura-g8x@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 18:15:50 +0100
+Subject: [PATCH] media: qcom: camss: stop started subdevs when a stream start
+ fails
+
+If a later subdev failed to start (seen: a sensor I2C timeout), the VFE,
+CSID and CSIPHY stayed enabled. That warned in call_s_stream() and broke
+the following captures.
+---
+ drivers/media/platform/qcom/camss/camss-video.c | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/drivers/media/platform/qcom/camss/camss-video.c b/drivers/media/platform/qcom/camss/camss-video.c
+index f6af32a..cecdd64 100644
+--- a/drivers/media/platform/qcom/camss/camss-video.c
++++ b/drivers/media/platform/qcom/camss/camss-video.c
+@@ -247,6 +247,8 @@ static int video_start_streaming(struct vb2_queue *q, unsigned int count)
+ 	struct media_entity *entity;
+ 	struct media_pad *pad;
+ 	struct v4l2_subdev *subdev;
++	struct v4l2_subdev *started[8];
++	int n = 0;
+ 	int ret;
+ 
+ 	ret = video_device_pipeline_alloc_start(vdev);
+@@ -275,11 +277,18 @@ static int video_start_streaming(struct vb2_queue *q, unsigned int count)
+ 		ret = v4l2_subdev_call(subdev, video, s_stream, 1);
+ 		if (ret < 0 && ret != -ENOIOCTLCMD)
+ 			goto error;
++
++		if (n < ARRAY_SIZE(started))
++			started[n++] = subdev;
+ 	}
+ 
+ 	return 0;
+ 
+ error:
++	/* stop what already runs, source first, or the next stream start fails */
++	while (n--)
++		v4l2_subdev_call(started[n], video, s_stream, 0);
++
+ 	video_device_pipeline_stop(vdev);
+ 
+ flush_buffers:
+-- 
+2.50.1 (Apple Git-155)
+

@@ -61,7 +61,8 @@ All of these are configurable under **Settings > LG G8x Tweaks**.
   has no power save with two connections).
 - **Bluetooth after heavy suspend use**: once in 150 cycles the chip stopped
   responding until a reboot.
-- **Camera hang**: now and then a camera delivers no frames when reopened.
+- **Camera hang**: reopening a camera less than about 2 s after a capture can still give
+  no frames until you pause. Rarely a single capture fails (camera I2C timeout).
 - **Sensors start race**: about 1 boot in 10 the SLPI starts without its
   sensor service; `nura-sensor-check` restarts it automatically.
 - **Sound**: about 1 boot in 5 may start without sound (SLIMbus start race);

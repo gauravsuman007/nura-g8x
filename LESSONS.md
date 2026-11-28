@@ -2199,3 +2199,48 @@ Still open: a suspend (or second modem crash) while the modem is recovering can
 hang the SoC. The fix removes the known first crash, not that weakness.
 Check test results for all expected tests and the boot list, not only the
 summary: a run cut short by a reset still prints a summary without them.
+
+## Camera reopen hang: partly fixed in kernel r15, still open (2026-11-28)
+
+Symptom: reopening a camera soon after a capture could give no frames; sometimes all cameras
+stayed broken, once with ~550000 VFE interrupts. Gaps of 1 s or more usually hid it.
+Found with per-stream dumps of VFE and CSID status:
+- `csid_set_stream()` only programmed the CSID while `need_vc_update` was set, which stream on
+  clears: the CSID was never stopped. Its reset keeps the registers (patch 0017).
+- `video_stop_streaming()` stopped the VFE first, while the sensor was still sending (0018).
+- VFE 17x unmasked every IRQ_STATUS_1 bit; bit 2 stormed on a starved stream. The RDI SOF
+  bits were also wrong (0019).
+- A failed stream start (front sensor CCI timeout) left VFE/CSID/CSIPHY running, which broke
+  the next captures (0020).
+Testing trap: reloading qcom_camss by hand leaves acb3000.isp runtime active, so the camera
+power domain never cycles. Judge only a module loaded at boot (install it, reboot).
+A failed capture had the CSID counting packets while the VFE write master got nothing.
+Still open: a rare CCI I2C timeout at stream start (that one capture fails, the next works).
+`devtools/camera-reopen.sh` is the stress test.
+
+NOT fixed: with no gap between captures, a stuck state still starts at random and lasts as long
+as captures keep coming (r15 fresh boot 24/24; after a full suite, one good round, then all fail;
+it cleared during a pause). With 2 s gaps: 27/27. Deep CPU idle on or off made no difference.
+The same r14 kernel with the new module passed 15/15 after a suite, too few runs to compare.
+Likely still state in titan_top, which the CCI's 1 s autosuspend keeps powered (inference).
+Checked and ruled out: camcc PLLs after suspend (they read 0 only while camcc is unpowered).
+Which of 0017-0019 matter for the hang is not proven: the dumps that led to them were taken
+after a hand reload. They fix real driver errors. During the old driver's run the modem firmware
+crashed once at 234 s and the phone reset while recovering it; cause not found.
+
+## GPU score halved: the menu idle governor (2026-11-28)
+
+glmark2 gave ~250 or ~540 on the same image. With the CPUs at `performance`, or with deep CPU
+idle disabled, it gave ~500-530: `menu` chose cpu-sleep (4 ms residency) wrongly 80-90% of
+the time between frames. `teo` (kernel r15) gives 685-716, above the 534 baseline, and deep
+sleep still works. This also explains the earlier "two score levels".
+
+## Not registering on its own: network selection was left on manual (2026-11-28)
+
+SIM and carrier-profile fixes were fine (primary GW session opened, radio online), but
+`qmicli --nas-get-system-selection-preference` said "manual" (left by the manual-selection
+experiments of 11-27, stored in the modem). NAS then stays in power-save, not-registered.
+`mmcli -m any --3gpp-register-home` sets automatic; it survived a reboot and the phone
+registered on simplytel by itself. Service domain is still cs-only and packet service
+detached: mobile data is untested.
+
