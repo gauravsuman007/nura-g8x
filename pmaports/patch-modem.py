@@ -8,6 +8,8 @@
 #   modemmanager: qcom-soc opens the USIM provisioning session and, on request of the
 #                 device's udev rules, disables MCFG auto-selection (LESSONS.md, cellular);
 #                 it also switches a CS-only service domain preference to CS+PS (no data otherwise)
+#   gnome-control-center: the Mobile Data switch is saved when an APN is picked the first time
+#                 (not pinned: a newer GNOME without the fix replaces it, like any GNOME update)
 import hashlib, os, re, shutil, sys
 
 pmaports, aports, nura = sys.argv[1:4]
@@ -16,6 +18,8 @@ PATCHES = {
 	"modemmanager": ["modemmanager-0100-qcom-soc-prepare-sim.patch",
 			"modemmanager-0101-qmi-time-supported-without-network-time.patch",
 			"modemmanager-0102-qcom-soc-enable-packet-service-domain.patch"],
+	# Settings > Mobile Network: enabling data with a newly picked APN saved autoconnect off
+	"gnome-control-center": ["gnome-control-center-0100-wwan-commit-changes-to-new-apn.patch"],
 }
 # pkgrel = Alpine's + 100 + PATCHLEVEL: bump PATCHLEVEL whenever the patches change, so phones
 # that have an older patched build of the same upstream version still upgrade

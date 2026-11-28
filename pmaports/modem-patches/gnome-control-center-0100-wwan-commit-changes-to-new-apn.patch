@@ -1,0 +1,30 @@
+From: Nura G8x <nura-g8x@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 21:30:00 +0100
+Subject: [PATCH] wwan: commit later changes to a newly added APN connection
+
+After a new APN connection is added, the APN keeps its local draft
+NMConnection, and wwan_data_get_nm_connection() returns that draft before
+the remote connection. Later changes are applied to the draft while the
+unchanged remote connection is committed. Picking an APN when enabling
+mobile data for the first time therefore saves the connection with
+autoconnect off: data connects once, but the switch shows off when the
+panel is reopened and data does not come back after a reboot.
+
+Drop the draft once the connection is saved.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+--- a/panels/wwan/cc-wwan-data.c
++++ b/panels/wwan/cc-wwan-data.c
+@@ -699,6 +699,11 @@
+     if (!error) {
+         apn->modified = FALSE;
+ 
++        /* From now on edit the saved connection: wwan_data_get_nm_connection()
++         * prefers the local draft, so later changes (e.g. enabling data, which
++         * sets autoconnect) went to the draft and were never committed. */
++        g_clear_object (&apn->nm_connection);
++
+         /* If APN has access method, it’s already on the list */
+         if (!apn->access_method) {
+             g_list_store_append (self->apn_list, apn);

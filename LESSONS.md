@@ -2257,7 +2257,12 @@ detached: mobile data is untested.
    unpack chowned / and /etc to the user and broke sudo (recovered with polkit:
    `systemd-run --wait --pty` over `ssh -t`, typing the password).
 2. No NetworkManager gsm profile existed (create it in Settings > Mobile Network, which
-   ties it to the SIM). APN on simplytel (262-02): `internet`, the same as
+   ties it to the SIM with gsm.sim-id). GNOME Settings bug (51.1, still in main): the first
+   APN pick adds the connection, then the switch's save edits GNOME's local draft and
+   commits the unchanged saved one, so autoconnect stays off: data connects once, the
+   switch reads off when reopened, nothing after a reboot. Fixed by
+   gnome-control-center-0100 (drop the draft after the add), built via patch-modem.py.
+   APN on simplytel (262-02): `internet`, the same as
    the LTE attach bearer. `web.vodafone.de` fails with "multiple PDN connection to same APN
    not allowed".
 3. Kernel Oops on the first connect (napi_enable <- gsi_channel_start <- ipa_open), also with
