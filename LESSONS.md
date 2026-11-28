@@ -2248,9 +2248,16 @@ detached: mobile data is untested.
 ## Mobile data works (2026-11-28, kernel patch 0021)
 
 1. Modem NAS service domain was "cs-only": no packet attach, no LTE.
-   `devtools/modem/nas-domain.py cs-ps` (qmicli cannot set it); kept across reboots. Not
-   packaged: a fresh install may need it.
-2. No NetworkManager gsm profile existed. APN on simplytel (262-02): `internet`, the same as
+   `devtools/modem/nas-domain.py cs-ps` (qmicli cannot set it); kept across reboots.
+   Now packaged as ModemManager patch 0102 (qcom-soc plugin): when enabling, a CS-only
+   preference is switched to CS+PS permanently (logs "service domain preference changed
+   from CS only to CS+PS"). Tested: set cs-only, restart MM, LTE data back in 65 s. The
+   result also shows in MM's standard field (`mmcli -m any`: UE mode of operation csps-1).
+   Manual installs of a test MM: copy files one by one; `sudo cp -a ./. /` from a user-owned
+   unpack chowned / and /etc to the user and broke sudo (recovered with polkit:
+   `systemd-run --wait --pty` over `ssh -t`, typing the password).
+2. No NetworkManager gsm profile existed (create it in Settings > Mobile Network, which
+   ties it to the SIM). APN on simplytel (262-02): `internet`, the same as
    the LTE attach bearer. `web.vodafone.de` fails with "multiple PDN connection to same APN
    not allowed".
 3. Kernel Oops on the first connect (napi_enable <- gsi_channel_start <- ipa_open), also with

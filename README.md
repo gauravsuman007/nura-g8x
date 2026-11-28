@@ -38,8 +38,8 @@ All of these are configurable under **Settings > LG G8x Tweaks**.
 
 - **SIM and network registration** work from tweaks r35 with the patched
   ModemManager (LESSONS.md, "Cellular registration SOLVED"); on a fresh install
-  the phone registers from the second boot. **Mobile data** works over LTE from kernel r16 (needs a connection profile
-  with your APN); **SMS** is
+  the phone registers from the second boot. **Mobile data** works over LTE from kernel r16 (turn on Mobile Data in Settings > Mobile Network and pick your APN
+  once); **SMS** is
   untested. **Call audio** does not work yet (needs the out-of-tree q6voice
   kernel driver). Do not force the modem on without a SIM: it crashes the
   modem firmware.

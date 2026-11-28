@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 # Show or set the modem's NAS service domain preference over QRTR (qmicli cannot set it).
-# usage: nas-domain.py [cs-ps]
+# usage: nas-domain.py [cs-only|cs-ps]   (ModemManager now fixes cs-only itself; cs-only is for testing that)
 # With "cs-only" the modem never attaches packet service, and LTE (packet only) is not used.
 # libqmi data/qmi-service-nas.json: Set System Selection Preference 0x0033, TLV 0x17 change
 # duration (u8, 1 = permanent), TLV 0x18 service domain (u32, 2 = CS+PS); Get is 0x0034.
@@ -42,7 +42,8 @@ def domain(txn):
 	return NAMES.get(struct.unpack("<I", v)[0], v.hex()) if v else "not reported"
 
 print("service domain:", domain(1))
-if sys.argv[1:] == ["cs-ps"]:
-	request(2, 0x33, struct.pack("<BHB", 0x17, 1, 1) + struct.pack("<BHI", 0x18, 4, 2))
+VALUES = {"cs-only": 0, "cs-ps": 2}
+if sys.argv[1:2] and sys.argv[1] in VALUES:
+	request(2, 0x33, struct.pack("<BHB", 0x17, 1, 1) + struct.pack("<BHI", 0x18, 4, VALUES[sys.argv[1]]))
 	time.sleep(5)
 	print("service domain now:", domain(3))

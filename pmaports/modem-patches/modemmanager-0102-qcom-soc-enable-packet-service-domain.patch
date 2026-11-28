@@ -1,0 +1,154 @@
+From b0c200269d5317e4e8f0ac949da732c4c19d2243 Mon Sep 17 00:00:00 2001
+From: Nura G8x <nura-g8x@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 20:50:53 +0100
+Subject: [PATCH] qcom-soc: enable the packet service domain when it is CS only
+
+A modem left with the NAS service domain preference "CS only" never
+attaches the packet domain: LTE is never used and data bearers cannot
+connect, while it still registers on 2G/3G for calls and SMS. On Android
+the RIL owns this setting; nothing in a Linux stack restores it. Seen on
+the LG G8x (SM8150). Switch it to CS+PS permanently when enabling,
+keeping the usage preference.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../mm-broadband-modem-qmi-qcom-soc.c         | 115 ++++++++++++++++++
+ 1 file changed, 115 insertions(+)
+
+diff --git a/src/plugins/qcom-soc/mm-broadband-modem-qmi-qcom-soc.c b/src/plugins/qcom-soc/mm-broadband-modem-qmi-qcom-soc.c
+index e7aa645..1ae0066 100644
+--- a/src/plugins/qcom-soc/mm-broadband-modem-qmi-qcom-soc.c
++++ b/src/plugins/qcom-soc/mm-broadband-modem-qmi-qcom-soc.c
+@@ -476,6 +476,118 @@ modem_load_unlock_required (MMIfaceModem        *self,
+     unlock_context_step (task);
+ }
+ 
++/*****************************************************************************/
++/* Enabling started
++ *
++ * The modem keeps its NAS service domain preference across reboots. With
++ * "CS only" it never attaches the packet domain: LTE (packet only) is never
++ * used and no data bearer can connect, while the modem still registers for
++ * calls and SMS on 2G/3G. Nothing in a Linux stack sets it back (on Android
++ * the RIL owns it), so switch it to CS+PS permanently, keeping the usage
++ * preference.
++ */
++
++static gboolean
++enabling_started_finish (MMBroadbandModem  *self,
++                         GAsyncResult      *res,
++                         GError           **error)
++{
++    return g_task_propagate_boolean (G_TASK (res), error);
++}
++
++static void
++set_service_domain_ready (QmiClientNas *client,
++                          GAsyncResult *res,
++                          GTask        *task)
++{
++    g_autoptr(QmiMessageNasSetSystemSelectionPreferenceOutput) output = NULL;
++    g_autoptr(GError)                                          error = NULL;
++    MMBroadbandModemQmiQcomSoc                                *self;
++
++    self = g_task_get_source_object (task);
++    output = qmi_client_nas_set_system_selection_preference_finish (client, res, &error);
++    if (!output || !qmi_message_nas_set_system_selection_preference_output_get_result (output, &error))
++        mm_obj_warn (self, "couldn't enable the packet service domain: %s", error->message);
++    else
++        mm_obj_msg (self, "service domain preference changed from CS only to CS+PS");
++
++    g_task_return_boolean (task, TRUE);
++    g_object_unref (task);
++}
++
++static void
++get_service_domain_ready (QmiClientNas *client,
++                          GAsyncResult *res,
++                          GTask        *task)
++{
++    g_autoptr(QmiMessageNasGetSystemSelectionPreferenceOutput) output = NULL;
++    QmiMessageNasSetSystemSelectionPreferenceInput            *input;
++    QmiNasServiceDomainPreference                              domain;
++
++    output = qmi_client_nas_get_system_selection_preference_finish (client, res, NULL);
++    if (!output ||
++        !qmi_message_nas_get_system_selection_preference_output_get_result (output, NULL) ||
++        !qmi_message_nas_get_system_selection_preference_output_get_service_domain_preference (output, &domain, NULL) ||
++        domain != QMI_NAS_SERVICE_DOMAIN_PREFERENCE_CS_ONLY) {
++        g_task_return_boolean (task, TRUE);
++        g_object_unref (task);
++        return;
++    }
++
++    input = qmi_message_nas_set_system_selection_preference_input_new ();
++    qmi_message_nas_set_system_selection_preference_input_set_service_domain_preference (
++        input, QMI_NAS_SERVICE_DOMAIN_PREFERENCE_CS_PS, NULL);
++    qmi_message_nas_set_system_selection_preference_input_set_change_duration (
++        input, QMI_NAS_CHANGE_DURATION_PERMANENT, NULL);
++    qmi_client_nas_set_system_selection_preference (client,
++                                                    input,
++                                                    10,
++                                                    NULL,
++                                                    (GAsyncReadyCallback) set_service_domain_ready,
++                                                    task);
++    qmi_message_nas_set_system_selection_preference_input_unref (input);
++}
++
++static void
++parent_enabling_started_ready (MMBroadbandModem *self,
++                               GAsyncResult     *res,
++                               GTask            *task)
++{
++    GError    *error = NULL;
++    QmiClient *client;
++
++    if (!MM_BROADBAND_MODEM_CLASS (mm_broadband_modem_qmi_qcom_soc_parent_class)->enabling_started_finish (self, res, &error)) {
++        g_task_return_error (task, error);
++        g_object_unref (task);
++        return;
++    }
++
++    client = mm_shared_qmi_peek_client (MM_SHARED_QMI (self), QMI_SERVICE_NAS, MM_PORT_QMI_FLAG_DEFAULT, NULL);
++    if (!client) {
++        g_task_return_boolean (task, TRUE);
++        g_object_unref (task);
++        return;
++    }
++
++    qmi_client_nas_get_system_selection_preference (QMI_CLIENT_NAS (client),
++                                                    NULL,
++                                                    5,
++                                                    NULL,
++                                                    (GAsyncReadyCallback) get_service_domain_ready,
++                                                    task);
++}
++
++static void
++enabling_started (MMBroadbandModem    *self,
++                  GAsyncReadyCallback  callback,
++                  gpointer             user_data)
++{
++    MM_BROADBAND_MODEM_CLASS (mm_broadband_modem_qmi_qcom_soc_parent_class)->enabling_started (
++        self,
++        (GAsyncReadyCallback) parent_enabling_started_ready,
++        g_task_new (self, NULL, callback, user_data));
++}
++
+ /*****************************************************************************/
+ 
+ MMBroadbandModemQmiQcomSoc *
+@@ -517,7 +629,10 @@ iface_modem_init (MMIfaceModemInterface *iface)
+ static void
+ mm_broadband_modem_qmi_qcom_soc_class_init (MMBroadbandModemQmiQcomSocClass *klass)
+ {
++    MMBroadbandModemClass    *broadband_modem_class = MM_BROADBAND_MODEM_CLASS (klass);
+     MMBroadbandModemQmiClass *broadband_modem_qmi_class = MM_BROADBAND_MODEM_QMI_CLASS (klass);
+ 
++    broadband_modem_class->enabling_started = enabling_started;
++    broadband_modem_class->enabling_started_finish = enabling_started_finish;
+     broadband_modem_qmi_class->peek_port_qmi_for_data = peek_port_qmi_for_data;
+ }
+-- 
+2.50.1 (Apple Git-155)
+

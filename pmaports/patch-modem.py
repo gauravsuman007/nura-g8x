@@ -6,18 +6,20 @@
 # usage: patch-modem.py <pmaports checkout> <alpine aports checkout> <nura pmaports dir>
 #   libqmi:       PDC "Get Feature"/"Set Feature" (carrier configuration auto-selection)
 #   modemmanager: qcom-soc opens the USIM provisioning session and, on request of the
-#                 device's udev rules, disables MCFG auto-selection (LESSONS.md, cellular)
+#                 device's udev rules, disables MCFG auto-selection (LESSONS.md, cellular);
+#                 it also switches a CS-only service domain preference to CS+PS (no data otherwise)
 import hashlib, os, re, shutil, sys
 
 pmaports, aports, nura = sys.argv[1:4]
 PATCHES = {
 	"libqmi": ["libqmi-0100-pdc-get-set-feature.patch"],
 	"modemmanager": ["modemmanager-0100-qcom-soc-prepare-sim.patch",
-			"modemmanager-0101-qmi-time-supported-without-network-time.patch"],
+			"modemmanager-0101-qmi-time-supported-without-network-time.patch",
+			"modemmanager-0102-qcom-soc-enable-packet-service-domain.patch"],
 }
 # pkgrel = Alpine's + 100 + PATCHLEVEL: bump PATCHLEVEL whenever the patches change, so phones
 # that have an older patched build of the same upstream version still upgrade
-PATCHLEVEL = 1
+PATCHLEVEL = 2
 pins = {}
 for pkg, patches in PATCHES.items():
 	src = os.path.join(aports, "community", pkg)
