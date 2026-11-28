@@ -1,4 +1,4 @@
-# Nura on the LG G8x ThinQ: deep sleep release
+# Nura on the LG G8x ThinQ: phone calls release
 
 Images and packages built by GitHub Actions from
 https://github.com/gauravsuman007/nura-g8x (`.github/workflows/images.yml`).
@@ -7,19 +7,24 @@ LG's firmware from the phone's own partitions (modem, vendor, dsp, sns).
 
 New in this release:
 
-- **Deep sleep in suspend.** The whole SoC now reaches its lowest state
-  (crystal off, CX collapsed, DDR self-refresh) while suspended, with Wi-Fi,
-  Bluetooth, audio and sensors loaded. Fixed on the way: PMIC wake routed
-  through the PDC, interconnect boot votes released (`sync_state`), camera
-  bus (CCI) clock leak on resume, Bluetooth UART clocks in suspend, audio
-  codec clock, a sound routing loop that kept both speaker amps powered,
-  SLIMbus channels never removed after a recording, GPU memory bandwidth
-  votes. Details in LESSONS.md, "Deep sleep works".
-- **LG G8x Tweaks, Standby group:** suspend on battery after N idle minutes
-  (off by default, for always-on server use) and a stable Wi-Fi MAC address
-  (the same IP after every boot).
-- Kernel package `linux-nura-lg-mh2lm` (replaces
-  `linux-postmarketos-qcom-sm8150`), with all G8x drivers built in.
+- **Voice calls with audio both ways** (earpiece and microphone) on 2G/3G:
+  the ADSP voice drivers (q6voice, from the sdm845-mainline voice series as
+  ported to the SM8150 Surface Duo), a "Voice Call" audio profile used by
+  Calls, and a q6voiced fix that starts the microphone stream. 4G calls
+  (VoLTE) and Wi-Fi calling are not supported yet.
+- **Mobile data fixed**: the first data connection crashed the kernel
+  (IPA v4.1 channel/endpoint swap; affects v2026.11.28.2). Set it up in
+  Settings > Mobile Network: turn on Mobile Data and pick your APN once.
+- ModemManager switches a modem left in calls-only mode to calls + data
+  (no LTE or data before); GNOME Settings now keeps the Mobile Data switch on
+  after the first APN pick (it saved autoconnect off before).
+- **Readable minimum brightness**: the lowest backlight level looked black, and
+  automatic brightness went there in a dark room.
+- GPU score back to its baseline (teo idle governor), camera stream fixes
+  (an instant back-to-back reopen can still hang, known issue).
+
+Known issue: after resuming from sleep the modem firmware can crash, and on
+this phone that may reset it (also in earlier releases).
 
 Included from earlier releases: USB-C docks with DisplayPort alt mode and
 docked desktop, all three cameras, microphone, speakers, gyroscope,
