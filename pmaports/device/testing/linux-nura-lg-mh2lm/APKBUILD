@@ -6,7 +6,7 @@
 _flavor="nura-lg-mh2lm"
 pkgname=linux-$_flavor
 pkgver=7.0.0
-pkgrel=15
+pkgrel=16
 pkgdesc="Mainline kernel for the LG G8x ThinQ (SM8150) with Nura G8x drivers"
 arch="aarch64"
 _carch="arm64"
@@ -56,6 +56,7 @@ source="
 	0018-media-qcom-camss-stop-the-pipeline-from-the-sensor-f.patch
 	0019-media-qcom-camss-vfe-17x-only-unmask-used-and-error-.patch
 	0020-media-qcom-camss-stop-started-subdevs-when-a-stream-.patch
+	0021-net-ipa-v4.1-SM8150-fix-the-AP-modem-TX-channel-and-.patch
 	config-$_flavor.$arch
 "
 builddir="$srcdir/linux-$_tag"
@@ -107,5 +108,6 @@ fabf0762b949ba11ad5a638aca5e43ef33bdc11821701f9c2aecfba50d6e0e72cfe744910b387a81
 3faa7ccb73cb49738beaaa801a5bcc41034d8f29be4615c1a51afeb3c9f3600e27fe79e98aeb63c559b91df2e88556ce8512eb22853f077d922b5daa713604eb  0018-media-qcom-camss-stop-the-pipeline-from-the-sensor-f.patch
 cc51a68406713c361e0a0c74e589b996375029505dcfbf4f8e98af82f09617b72628f970309f40498157b8c3a4be1855d519d034cc32f30325b0d4cf73b53a96  0019-media-qcom-camss-vfe-17x-only-unmask-used-and-error-.patch
 b180ac06f057b14053a1e6aefbad3e7a4f4eb6cfe1ced62b8bc3c5accfdf9a9daf076de980e5a2df9aa9df36de0240061b4c0eaaf23c83e2433338ea8e8d6da9  0020-media-qcom-camss-stop-started-subdevs-when-a-stream-.patch
+926f44864e124586ee5ffe645158bc1528850db43506e1d042a06ea8b9f408bbb9aba755e30975b05fc8aaa7a57b054e397f7995a06b1e206212660120605e43  0021-net-ipa-v4.1-SM8150-fix-the-AP-modem-TX-channel-and-.patch
 0fdc89b45105045a7755b31d1019f2fe7b02beab6cb5a50ca44cea9fe42605e9462f089673508c6fe1d4fb20c153b7159d1b479fd787bb3c7f321e2d99f5fbe8  config-nura-lg-mh2lm.aarch64
 "

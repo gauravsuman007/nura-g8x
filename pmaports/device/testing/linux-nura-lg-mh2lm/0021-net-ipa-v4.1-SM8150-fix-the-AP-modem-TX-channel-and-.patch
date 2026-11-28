@@ -1,0 +1,34 @@
+From 41bb8c5c14beef19febe7a789c103ac3698e2811 Mon Sep 17 00:00:00 2001
+From: Nura G8x <nura-g8x@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 20:22:37 +0100
+Subject: [PATCH] net: ipa: v4.1 (SM8150): fix the AP modem TX channel and
+ endpoint
+
+IPA_ENDPOINT_AP_MODEM_TX had channel 2 and endpoint 3, the two numbers
+swapped. Qualcomm's ipa3_ep_mapping (IPA 4.1, APPS_WAN_PROD) is endpoint
+2, GSI channel 3. Endpoint 3 is also the modem's MODEM_AP_TX, whose later
+entry overwrote the AP one, so ipa_open() started the modem's channel 0,
+which the AP never sets up: NULL dereference in napi_enable() on the first
+mobile data connection.
+---
+ drivers/net/ipa/data/ipa_data-v4.1.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/net/ipa/data/ipa_data-v4.1.c b/drivers/net/ipa/data/ipa_data-v4.1.c
+index 5d5589c..11fac85 100644
+--- a/drivers/net/ipa/data/ipa_data-v4.1.c
++++ b/drivers/net/ipa/data/ipa_data-v4.1.c
+@@ -101,8 +101,8 @@ static const struct ipa_gsi_endpoint_data ipa_gsi_endpoint_data[] = {
+ 	},
+ 	[IPA_ENDPOINT_AP_MODEM_TX] = { /* Downstream: IPA_CLIENT_APPS_WAN_PROD */
+ 		.ee_id		= GSI_EE_AP,
+-		.channel_id	= 2,
+-		.endpoint_id	= 3,
++		.channel_id	= 3,
++		.endpoint_id	= 2,
+ 		.toward_ipa	= true,
+ 		.channel = {
+ 			.tre_count	= 512,
+-- 
+2.50.1 (Apple Git-155)
+

@@ -2244,3 +2244,25 @@ experiments of 11-27, stored in the modem). NAS then stays in power-save, not-re
 registered on simplytel by itself. Service domain is still cs-only and packet service
 detached: mobile data is untested.
 
+
+## Mobile data works (2026-11-28, kernel patch 0021)
+
+1. Modem NAS service domain was "cs-only": no packet attach, no LTE.
+   `devtools/modem/nas-domain.py cs-ps` (qmicli cannot set it); kept across reboots. Not
+   packaged: a fresh install may need it.
+2. No NetworkManager gsm profile existed. APN on simplytel (262-02): `internet`, the same as
+   the LTE attach bearer. `web.vodafone.de` fails with "multiple PDN connection to same APN
+   not allowed".
+3. Kernel Oops on the first connect (napi_enable <- gsi_channel_start <- ipa_open), also with
+   CI's matched r15: ipa_data-v4.1.c had AP_MODEM_TX channel/endpoint swapped (2/3, Qualcomm's
+   table: endpoint 2, channel 3). Endpoint 3 collided with the modem's MODEM_AP_TX.
+   Release v2026.11.28.2 (r15) still has this bug: with an autoconnect gsm profile it crashes.
+4. Result: ping, DNS and Tailscale over LTE alone work. postmarketOS puts gsm routes in table
+   1430 (50-wwan-policy.conf); with Wi-Fi off the default route is in the main table. A Wi-Fi
+   without internet (captive portal) stays preferred, so turn Wi-Fi off to rely on mobile data.
+
+Debugging aid: `sysctl kernel.panic_on_oops=1 kernel.panic=10` before a risky step makes an
+Oops reboot the phone instead of hanging it.
+
+- Flashed r15, same day: after one suite suspend the modem firmware watchdog fired 0.3 s after
+  resume with Wi-Fi standby off, and ath10k could not restart (1 of 3 sleep runs).
