@@ -1,11 +1,13 @@
 # RAM-test image from a CI boot image (keeps its pmos UUID cmdline/DTB/ramdisk) with a test kernel + the nura.testwd watchdog.
-# usage: repack-ci-ram.py CI_BOOT.img Image.gz OUT.img [--prod]   (--prod: no watchdog cmdline, for flashing a tested kernel)
+# usage: repack-ci-ram.py CI_BOOT.img Image.gz OUT.img [--prod] [--dtb FILE]
+#   --prod: no watchdog cmdline, for flashing a tested kernel; --dtb: replace the image's DTB (devtools/kbuild/dtb-add-voice.py)
 
 import struct, sys, hashlib, zlib
 base, kimg, out = sys.argv[1:4]; prod = '--prod' in sys.argv[4:]
 d = open(base,'rb').read(); pg = struct.unpack('<I', d[36:40])[0]
 ks, _, rs = struct.unpack('<III', d[8:20]); k = d[pg:pg+ks]; rdo = pg+(ks+pg-1)//pg*pg; rd = d[rdo:rdo+rs]
 dz = zlib.decompressobj(31); dz.decompress(k); dtb = dz.unused_data
+if '--dtb' in sys.argv: dtb = open(sys.argv[sys.argv.index('--dtb') + 1], 'rb').read()
 assert dtb[:4] == b'\xd0\x0d\xfe\xed', dtb[:4]
 nk = open(kimg,'rb').read() + dtb
 h = bytearray(d[:pg]); struct.pack_into('<I', h, 8, len(nk))

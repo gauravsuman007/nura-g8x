@@ -2278,3 +2278,39 @@ Oops reboot the phone instead of hanging it.
 
 - Flashed r15, same day: after one suite suspend the modem firmware watchdog fired 0.3 s after
   resume with Wi-Fi standby off, and ath10k could not restart (1 of 3 sleep runs).
+
+
+## Voice calls work (2026-11-28, kernel patches 0023-0040, q6voiced patch, device r11)
+
+The modem places 2G/3G calls through ModemManager and Calls; the audio runs modem -> ADSP voice
+services (MVM/CVS/CVP over APR) -> AFE ports. What it took:
+
+1. **Driver: the sdm845-mainline voice series, not msm8916's.** msm8916-mainline's q6voice (CS-Voice
+   path) loads and the ADSP accepts every command, but no audio flows: on msm8916 voice runs in the
+   modem DSP, on SM8150 in the ADSP with CVD 2.3, which needs the VoiceMMode1 path, the CVD 2.3
+   init sequence and topology IDs. Taken from the Surface Duo port (same SoC; github.com/Macieqowski/
+   Linux-duo series 0056-0071 + 0080, MAINTAINERS hunk dropped), plus a dt-bindings header
+   (CS_VOICE 0, VOICEMMODE1 1).
+2. **DT:** apr-service@9/a/b (q6mvm with dais { dai@1 }, q6cvs, q6cvp) and a VoiceMMode1 link
+   (hw:0,2). The shipped DTB was built from another tree, so the nodes are added to it by
+   `devtools/kbuild/dtb-add-voice.py` (decompile, insert, recompile; nothing else changes).
+3. **UCM "Voice Call" verb** (callaudiod switches PulseAudio to it; the card is PulseAudio's, not
+   PipeWire's): earpiece = right CS35L41 on SEC_MI2S_RX (left muted), mics = WCD934x SLIMBUS_0_TX,
+   `VoiceMMode1 TX Topology` = 0x10F70 (NONE: echo/noise suppression needs ACDB calibration).
+   Devices must name the media PCMs (hw:0,0/0,1) and keep the media mixers on, or the profile is
+   dropped when probed. PulseAudio reads UCM at start: `pulseaudio -k` after changing it.
+   Each device clears the other voice RX route first: q6voice keeps one RX port, but a route
+   disconnects in DAPM only when its own control is written 0 (a stale SLIMBUS_0_RX route made
+   the ADSP start AFE port 0x4000 and fail, error 9).
+4. **Uplink: start the capture PCM.** q6voiced only prepared the voice PCMs; the downlink works
+   that way, but the WCD934x enables its SLIMbus TX channels only on trigger start, so the far end
+   heard nothing. q6voiced-0100 starts the capture PCM (playback cannot start without data, -EPIPE,
+   and does not need to). Built with the cellular patches (patch-modem.py, CI).
+   Opening the voice PCM mid-call gives no audio: it has to be opened as the call is set up.
+5. Not done: VoLTE (the modem's IMS service refuses clients; carrier profile), Wi-Fi calling
+   (needs an ePDG/IPsec client on Linux), speakerphone and headset tested only as UCM devices.
+
+Brightness (same day, kernel patch 0022): level 1 of 4095 looks black and GNOME's automatic
+brightness goes there in a dark room, so the screen seemed not to turn on. The panel driver maps
+1..4095 onto 24..4095 (24 = darkest level judged usable in a dark room).
+

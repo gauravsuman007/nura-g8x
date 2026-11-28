@@ -57,6 +57,25 @@ source="
 	0019-media-qcom-camss-vfe-17x-only-unmask-used-and-error-.patch
 	0020-media-qcom-camss-stop-started-subdevs-when-a-stream-.patch
 	0021-net-ipa-v4.1-SM8150-fix-the-AP-modem-TX-channel-and-.patch
+	0022-drm-panel-lg-r66456-keep-the-lowest-brightness-reada.patch
+	0023-hack-ASoC-qdsp6-Add-shared-session-management-for-q6.patch
+	0024-hack-ASoC-qdsp6-Add-driver-for-Q6-Multimode-Voice-Ma.patch
+	0025-hack-ASoC-qdsp6-Add-driver-for-Q6-Core-Voice-Process.patch
+	0026-hack-ASoC-qdsp6-Add-driver-for-Q6-Core-Voice-Stream-.patch
+	0027-hack-ASoC-qdsp6-Add-voice-call-functionality-in-Q6-V.patch
+	0028-hack-ASoC-qdsp6-Add-Q6-Voice-DAI-driver-v2.1.patch
+	0029-hack-ASoC-qdsp6-q6voice-Add-getter-setter-for-rx-and.patch
+	0030-hack-ASoC-qdsp6-q6voice-dai-Add-controls-for-voice-r.patch
+	0031-hack-ASoC-qdsp6-q6voice-dai-Add-VoiceMMode1-DAI.patch
+	0032-hack-ASoC-qdsp6-q6voice-dai-Add-controls-for-SLIMBUS.patch
+	0033-hack-ASoC-qcom-qdsp6-q6voice-dai-implement-all-slimb.patch
+	0034-hack-ASoC-qdsp6-q6cvp-add-commands-in-cvd-2.3.patch
+	0035-hack-ASoC-qdsp6-q6voice-add-cvd-2.3-initialization-s.patch
+	0036-hack-ASoC-qdsp6-q6cvp-add-topology-ID-parameters-to-.patch
+	0037-hack-ASoC-qdsp6-q6voice-pass-new-topology-property-t.patch
+	0038-hack-ASoC-qdsp6-q6voice-dai-add-ALSA-controls-for-th.patch
+	0039-ASoC-qdsp6-q6voice-common-share-the-voice-session-na.patch
+	0040-dt-bindings-sound-add-the-q6voice-DAI-ids.patch
 	config-$_flavor.$arch
 "
 builddir="$srcdir/linux-$_tag"
@@ -109,5 +128,24 @@ fabf0762b949ba11ad5a638aca5e43ef33bdc11821701f9c2aecfba50d6e0e72cfe744910b387a81
 cc51a68406713c361e0a0c74e589b996375029505dcfbf4f8e98af82f09617b72628f970309f40498157b8c3a4be1855d519d034cc32f30325b0d4cf73b53a96  0019-media-qcom-camss-vfe-17x-only-unmask-used-and-error-.patch
 b180ac06f057b14053a1e6aefbad3e7a4f4eb6cfe1ced62b8bc3c5accfdf9a9daf076de980e5a2df9aa9df36de0240061b4c0eaaf23c83e2433338ea8e8d6da9  0020-media-qcom-camss-stop-started-subdevs-when-a-stream-.patch
 926f44864e124586ee5ffe645158bc1528850db43506e1d042a06ea8b9f408bbb9aba755e30975b05fc8aaa7a57b054e397f7995a06b1e206212660120605e43  0021-net-ipa-v4.1-SM8150-fix-the-AP-modem-TX-channel-and-.patch
+e0366bcf9edc814de28870ef63f34dfed749651ff08a5cc2d22174cef0a06bb588659469113d059d4a892533b85ea459a19be2e02efec7e0a33df2f5211ec0df  0022-drm-panel-lg-r66456-keep-the-lowest-brightness-reada.patch
+7d44e6e68792491297ee4336490ebbd9c0403e4ba9f3b047ed89320744805660df99347abd61995e10a3ecb94313078024905940e64284d3fd349f43c9ed5701  0023-hack-ASoC-qdsp6-Add-shared-session-management-for-q6.patch
+be7ec9af6b332003310fd05bbc2736e478caeec3292866c86189ddd28e040d5f0806676d83702b95a9d733169745a48c35684b2c509ce93321e5663e77e3b1fb  0024-hack-ASoC-qdsp6-Add-driver-for-Q6-Multimode-Voice-Ma.patch
+0f3a61195462ca4da6819201bc00781bf6cfc6543105ec8c39ad7f0c259cea2e987cbf7001fd3a67e948dd133a1a201ded5a2a0f5bd06ad1fc9e2cec95739bd8  0025-hack-ASoC-qdsp6-Add-driver-for-Q6-Core-Voice-Process.patch
+18d5e19c32eb9f8b14714d3795a18e604ce5c9b8cbb880f002804ff4a513f2cfb880685ec6a175a4bf08afbfbc410f4e0b214128c9918e93d5baab2d318f64e4  0026-hack-ASoC-qdsp6-Add-driver-for-Q6-Core-Voice-Stream-.patch
+f317efa9dce6274108eb7e7a627bbc7082fafe6434ed935a9f1648431f885e6935dedb96b97e2c7c37317eebd8e06e00de6c190ec791bd1512b96c8fd246be9b  0027-hack-ASoC-qdsp6-Add-voice-call-functionality-in-Q6-V.patch
+7cacd20ed6b78ddf168528bbc9d4aa8db5add087a582d9ed6db876c430ee50d477a42af4493a8ea7c8ce5d71715bdcb807192214e79ea10fb049175927050cd3  0028-hack-ASoC-qdsp6-Add-Q6-Voice-DAI-driver-v2.1.patch
+b9774a55f3ff9e624634d4f0f4294f3454bef6957153cffc8d00e96df9874b118bdd13e00dbf488214d51d9d7d532c72088b198aed5082edb9ce270ae6735d7b  0029-hack-ASoC-qdsp6-q6voice-Add-getter-setter-for-rx-and.patch
+d56d7301489a80807c5690d6f39f39959c2b854a454d84a297803a34fd9578168a262b8230701da6aa5b5db2d698ab4a51ca45c58c8e6b1e5ea30d42031c5b1d  0030-hack-ASoC-qdsp6-q6voice-dai-Add-controls-for-voice-r.patch
+94a8d3f87e87a3c8e190a30048715dc6d6ebbd94b5ff33abb216b12cddeb290c052d3ea63b9b07ced3b844b742997bc3f9383dfa7f870c1f24fe70bbe6015b93  0031-hack-ASoC-qdsp6-q6voice-dai-Add-VoiceMMode1-DAI.patch
+9170e9fddadab53c1651b8aabb9ab6e9117273803ab997047f13e6972b78d3ca66ce6ed6e60f1b9203e8972d859a0942cae2c2b8e566698377f6453cbb8e2f09  0032-hack-ASoC-qdsp6-q6voice-dai-Add-controls-for-SLIMBUS.patch
+58193d1d5cb6a7ff8d8224377cf749313ccddcf3d635a94fe4e3fb36c84a5f1e001698f62b6c6cafeea9391d2f2cca87d9c9813a1cd7d7b4dd93bd341619ef9e  0033-hack-ASoC-qcom-qdsp6-q6voice-dai-implement-all-slimb.patch
+32f20df2d61ab8f221a2b1e5ff711c329a71cfe717596ee550ec01f0917c111803afd18c1f4df2984c69714b45eb19fab07de39bb8767db8c2ab682e81e41151  0034-hack-ASoC-qdsp6-q6cvp-add-commands-in-cvd-2.3.patch
+518d7a70bea43f2ea97bc7d9c4f062b48fb50c24206f2f27522ae63f4880260582b33362c1fb59e79e4ba92f1dd37417ee87e215560daafeb8b7e11bb6e8f76a  0035-hack-ASoC-qdsp6-q6voice-add-cvd-2.3-initialization-s.patch
+f2f9edd52ab5e847f0cea6465fec387aa808a0357b76520945c001de2111450522bc8fec534ba35cfd8e00f46f79f0039048b79b52498564dc8cd58e892bb356  0036-hack-ASoC-qdsp6-q6cvp-add-topology-ID-parameters-to-.patch
+b3a31830f4e7300d193faffac28e1b9cc4ddb1e697661fe45aade5933e38c3871dbecdec44198cd90b0fd021bf90a5930f1a2bd864b14097b686c3f6258a58e8  0037-hack-ASoC-qdsp6-q6voice-pass-new-topology-property-t.patch
+459e9c95170bd869bbd3342ebf4a069f07be21e524806ae9b9be2b302e5f22b51343aadb0dca7aa92c79a95468f2ddf359a709f5d3c1f66b9c5031c219431ceb  0038-hack-ASoC-qdsp6-q6voice-dai-add-ALSA-controls-for-th.patch
+a6d1e94ae6a257277b4464b350f2c949c8f7ae59b598e79b7c2a26ae7a96d05da7723ceab1792043496daeb228c6fd1e6c7c5a062c651c3aacc8dd46562d5f2f  0039-ASoC-qdsp6-q6voice-common-share-the-voice-session-na.patch
+e74d8d531d007c826ca01f95b0dc1c3068ab30dbb261358978e9238a53789a6245408ec9b718e2e0014beeba2e3589eab7140287385daea062aa9221e841d061  0040-dt-bindings-sound-add-the-q6voice-DAI-ids.patch
 0fdc89b45105045a7755b31d1019f2fe7b02beab6cb5a50ca44cea9fe42605e9462f089673508c6fe1d4fb20c153b7159d1b479fd787bb3c7f321e2d99f5fbe8  config-nura-lg-mh2lm.aarch64
 "

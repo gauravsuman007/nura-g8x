@@ -1,0 +1,31 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Nura G8x <nura-g8x@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 23:10:21 +0100
+Subject: [PATCH 40/40] dt-bindings: sound: add the q6voice DAI ids
+
+CS_VOICE and VOICEMMODE1, used by the q6voice DAI driver and device trees
+(as in the Surface Duo port of the sdm845-mainline voice series).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ include/dt-bindings/sound/qcom,q6voice.h | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+ create mode 100644 include/dt-bindings/sound/qcom,q6voice.h
+
+diff --git a/include/dt-bindings/sound/qcom,q6voice.h b/include/dt-bindings/sound/qcom,q6voice.h
+new file mode 100644
+index 0000000..3c6552b
+--- /dev/null
++++ b/include/dt-bindings/sound/qcom,q6voice.h
+@@ -0,0 +1,8 @@
++/* SPDX-License-Identifier: GPL-2.0 OR MIT */
++#ifndef __DT_BINDINGS_Q6_VOICE_H__
++#define __DT_BINDINGS_Q6_VOICE_H__
++
++#define CS_VOICE	0
++#define VOICEMMODE1	1
++
++#endif /* __DT_BINDINGS_Q6_VOICE_H__ */
+-- 
+2.50.1 (Apple Git-155)
+

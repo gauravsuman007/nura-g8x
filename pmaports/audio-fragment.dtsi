@@ -1,5 +1,6 @@
 #include <dt-bindings/sound/qcom,q6asm.h>
 #include <dt-bindings/sound/qcom,q6dsp-lpass-ports.h>
+#include <dt-bindings/sound/qcom,q6voice.h>
 #include "sm8150-wcd9340.dtsi"
 
 /* Speakers: two Cirrus CS35L41 amps on QUP SE4 I2C, secondary MI2S.
@@ -98,6 +99,38 @@
 	};
 };
 
+/* Voice calls: the ADSP's voice services (q6voice, sdm845-mainline voice series). The
+ * modem hands the call's audio to MVM/CVS/CVP in the ADSP; the VoiceMMode1 link
+ * starts them, and the "... Voice Mixer" controls pick the AFE ports
+ * (earpiece: right CS35L41 on SEC_MI2S_RX; microphones: SLIMBUS_0_TX). */
+&{/soc@0/remoteproc@17300000/glink-edge/apr} {
+	q6mvm: apr-service@9 {
+		compatible = "qcom,q6mvm";
+		reg = <APR_SVC_ADSP_MVM>;
+
+		q6voicedai: dais {
+			compatible = "qcom,q6voice-dais";
+			#address-cells = <1>;
+			#size-cells = <0>;
+			#sound-dai-cells = <1>;
+
+			dai@1 {
+				reg = <VOICEMMODE1>;
+			};
+		};
+	};
+
+	q6cvs: apr-service@a {
+		compatible = "qcom,q6cvs";
+		reg = <APR_SVC_ADSP_CVS>;
+	};
+
+	q6cvp: apr-service@b {
+		compatible = "qcom,q6cvp";
+		reg = <APR_SVC_ADSP_CVP>;
+	};
+};
+
 &sound {
 	compatible = "qcom,sm8150-sndcard";
 	model = "LG G8x ThinQ";
@@ -127,6 +160,13 @@
 		link-name = "MultiMedia2";
 		cpu {
 			sound-dai = <&q6asmdai MSM_FRONTEND_DAI_MULTIMEDIA2>;
+		};
+	};
+
+	voice-dai-link {
+		link-name = "VoiceMMode1";
+		cpu {
+			sound-dai = <&q6voicedai VOICEMMODE1>;
 		};
 	};
 

@@ -10,6 +10,7 @@
 #                 it also switches a CS-only service domain preference to CS+PS (no data otherwise)
 #   gnome-control-center: the Mobile Data switch is saved when an APN is picked the first time
 #                 (not pinned: a newer GNOME without the fix replaces it, like any GNOME update)
+#   q6voiced:     starts the capture PCM of a call (the WCD934x mic stream needs a trigger start)
 import hashlib, os, re, shutil, sys
 
 pmaports, aports, nura = sys.argv[1:4]
@@ -20,6 +21,8 @@ PATCHES = {
 			"modemmanager-0102-qcom-soc-enable-packet-service-domain.patch"],
 	# Settings > Mobile Network: enabling data with a newly picked APN saved autoconnect off
 	"gnome-control-center": ["gnome-control-center-0100-wwan-commit-changes-to-new-apn.patch"],
+	# voice calls: start the capture PCM, or the WCD934x SLIMbus mic stream never starts (no uplink)
+	"q6voiced": ["q6voiced-0100-start-capture.patch"],
 }
 # pkgrel = Alpine's + 100 + PATCHLEVEL: bump PATCHLEVEL whenever the patches change, so phones
 # that have an older patched build of the same upstream version still upgrade

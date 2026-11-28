@@ -1,0 +1,54 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Nura G8x <nura-g8x@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 23:01:39 +0100
+Subject: [PATCH 22/40] drm/panel: lg-r66456: keep the lowest brightness
+ readable
+
+Level 1 of 4095 looks black, and GNOME's automatic brightness drives the
+backlight there in a dark room, so the screen seemed not to turn on. Map
+1..4095 linearly onto 24..4095 (0 stays off); 24 is the darkest level
+judged usable in a dark room.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ drivers/gpu/drm/panel/panel-lg-r66456.c | 13 +++++++++++--
+ 1 file changed, 11 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/gpu/drm/panel/panel-lg-r66456.c b/drivers/gpu/drm/panel/panel-lg-r66456.c
+index 6365753..ff08c20 100644
+--- a/drivers/gpu/drm/panel/panel-lg-r66456.c
++++ b/drivers/gpu/drm/panel/panel-lg-r66456.c
+@@ -175,11 +175,20 @@ static const struct drm_panel_funcs r66456_funcs = {
+ 	.get_modes = r66456_get_modes,
+ };
+ 
++/*
++ * The lowest panel levels are too dark to read even in a dark room (1 of 4095 looks black),
++ * and automatic brightness goes there. Map 1..max linearly onto R66456_BL_MIN..max (0 stays
++ * off); R66456_BL_MIN is the darkest level judged usable in a dark room.
++ */
++#define R66456_BL_MIN	24
++#define R66456_BL_MAX	0xfff
++
+ static int r66456_bl_update(struct backlight_device *bl)
+ {
+ 	struct r66456 *ctx = bl_get_data(bl);
+ 	struct mipi_dsi_device *dsi = ctx->dsi;
+-	u16 lvl = backlight_get_brightness(bl);
++	u32 req = backlight_get_brightness(bl);
++	u16 lvl = req ? R66456_BL_MIN + (req - 1) * (R66456_BL_MAX - R66456_BL_MIN) / (R66456_BL_MAX - 1) : 0;
+ 	u8 cmd[3] = { MIPI_DCS_SET_DISPLAY_BRIGHTNESS, lvl >> 8, lvl & 0xff };
+ 	int ret;
+ 
+@@ -205,7 +214,7 @@ static int r66456_probe(struct mipi_dsi_device *dsi)
+ 	struct backlight_properties props = {
+ 		.type = BACKLIGHT_RAW,
+ 		.brightness = 0x600,
+-		.max_brightness = 0xfff,
++		.max_brightness = R66456_BL_MAX,
+ 	};
+ 	struct r66456 *ctx;
+ 	int ret;
+-- 
+2.50.1 (Apple Git-155)
+

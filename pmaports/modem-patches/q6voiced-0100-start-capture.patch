@@ -1,0 +1,33 @@
+From: Nura G8x <nura-g8x@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 22:50:00 +0100
+Subject: [PATCH] Start the capture PCM
+
+Opening and preparing the voice PCMs starts the DSP voice path, but some
+codecs start their side of a stream only on trigger start: the WCD934x
+enables its SLIMbus TX channels there. With the capture PCM only prepared
+the microphones never reach the DSP and the far end hears silence (seen
+on the LG G8x, SM8150, with the sdm845-mainline q6voice VoiceMMode1 path).
+Start the capture PCM once both are prepared. Playback cannot start
+without data (-EPIPE) and does not need to.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+--- a/q6voiced.c
++++ b/q6voiced.c
+@@ -32,6 +32,16 @@
+ 		goto error;
+ 	}
+ 
++	/*
++	 * Some codecs only start their side of the stream on trigger start:
++	 * the WCD934x enables its SLIMbus TX channels there, so with the
++	 * capture PCM only prepared the microphones never reach the DSP and
++	 * the far end hears silence (LG G8x, SM8150). Start capture; playback
++	 * cannot start without data (-EPIPE) and does not need to.
++	 */
++	if (snd_pcm_start(v->tx) < 0)
++		fprintf(stderr, "Failed to start tx\n");
++
+ 	printf("PCM devices were opened.\n");
+ 	return;
+ 
