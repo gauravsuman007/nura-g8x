@@ -63,7 +63,8 @@ def sh(cmd, timeout=30, check=False):
                        timeout=timeout)
     if check and p.returncode:
         raise AssertionError(f"`{cmd}` exit {p.returncode}: {(p.stderr or p.stdout).strip()[:200]}")
-    return p.stdout.strip()
+    # some tools colour their output even when piped (mmcli 1.25.95 git20261117: "state: \x1b[32mconnected")
+    return re.sub(r"\x1b\[[0-9;]*m", "", p.stdout).strip()
 
 
 def rd(path, default=None):
@@ -495,7 +496,9 @@ def inject_key(ev, code):
 @test("gpu")
 def gpu_driver():
     d = dmesg()
-    assert_("Loaded GMU firmware" in d, "GMU firmware not loaded")
+    # the ring buffer may no longer reach back to boot after a long uptime: also ask the journal
+    assert_("Loaded GMU firmware" in d or "Loaded GMU firmware" in sh("journalctl -k -b -o cat --no-pager 2>/dev/null | grep -m1 'Loaded GMU firmware'"),
+            "GMU firmware not loaded")
     assert_(os.path.exists("/dev/dri/renderD128"), "no render node")
     zap = "zap" in d.lower() and "fail" in " ".join(l for l in d.splitlines() if "zap" in l.lower()).lower()
     hangs = d.count("hangcheck recover")
