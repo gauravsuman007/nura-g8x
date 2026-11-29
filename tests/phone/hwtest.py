@@ -374,8 +374,18 @@ def offcharge_setup():
     names = [rd(d + "/device/name", "") for d in glob.glob("/sys/class/input/event*")]
     missing = [n for n in ("gpio-keys", "pm8941_resin") if n not in names]
     assert_(not missing, f"side key devices missing: {missing}")
-    assert_("nura-offcharge" not in sh("systemctl get-default"), "default target is the charging screen")
-    return "charging screen renders, side keys present, normal boot unaffected"
+    # the generator must pick the screen for a cable start only
+    base = "quiet androidboot.vendor.lge.pon_reason=ON:HR(%s),OFF:PS_HOLD(PS_HOLD) x=1"
+    for line, want in ((base % "CBL", True), (base % "HR", False),
+                       ("quiet androidboot.mode=chargerlogo", True), ("quiet", False)):
+        out = "/run/hwtest-gen"
+        sh(f"rm -rf {out}; mkdir -p {out}; printf '%s\\n' '{line}' > {out}/cmdline; "
+           f"NURA_CMDLINE={out}/cmdline {gen} {out} {out} {out}", check=True)
+        got = os.path.islink(out + "/default.target")
+        sh(f"rm -rf {out}")
+        if "OFF_CHARGE_SCREEN=0" not in rd("/etc/nura/tweaks.conf", ""):
+            assert_(got == want, f"generator chose {'the charging screen' if got else 'a normal boot'} for: {line}")
+    return "charging screen renders, side keys present, chosen only for a cable start"
 
 
 @test("power")

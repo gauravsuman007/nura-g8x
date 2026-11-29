@@ -33,6 +33,7 @@ BACKLIGHT = '/sys/class/backlight/r66456-bl'
 HOLD_S = 1.5          # side key held this long starts the phone
 SHOW_S = 12           # screen on after boot, plug-in or a key press
 REPLUG_S = 5          # unplugged: power off after this, unless plugged again
+DETECT_S = 30         # time for USB-C to report the cable that started the phone
 # nura-keys: with POWER_KEY=1 that driver takes the Assistant key and sends
 # KEY_POWER from its own device once it has been down for POWER_HOLD_MS
 KEY_DEVICES = ('gpio-keys', 'pm8941_resin', 'pm8941_pwrkey', 'nura-keys')
@@ -195,6 +196,7 @@ def run():
     start = time.monotonic()
     awake_until = start + SHOW_S
     held, unplugged_at, frame, next_limit = {}, None, 0, 0.0
+    seen = False      # unplugging only counts once the cable has been detected
     cfg = charge['config']()
     while True:
         now = time.monotonic()
@@ -217,7 +219,12 @@ def run():
         now = time.monotonic()
         if any(now - since >= HOLD_S for since in held.values()):
             finish('reboot', screen, 'side key held')
-        if not os.path.exists(PARTNER):
+        present = os.path.exists(PARTNER)
+        seen = seen or present
+        if not seen:
+            if now - start >= DETECT_S:
+                finish('reboot', screen, 'no cable detected')
+        elif not present:
             if unplugged_at is None:
                 unplugged_at = now
                 awake_until = now + REPLUG_S

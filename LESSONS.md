@@ -2578,3 +2578,14 @@ tests/run.sh reached its suspend test and the phone reset
 - nura-keys with power_hold_ms=0 is a plain power key (taps of 0.08 s register
   with their real length). Default from tweaks r48. The button is one on/off
   switch in the device tree (gpio-keys), so there is no half press.
+
+## Charging screen did not appear after a real power off (fixed, tweaks r49)
+
+- Power off with the cable in: the PMIC starts the phone again, but the LG ABL
+  added NO androidboot.mode flag; only pon_reason=ON:HR(CBL) differs from a
+  restart, ON:HR(HR) (1 CBL boot = the power off, 27 HR = restarts). The RAM
+  test that added the flag by hand could not catch this. The generator now
+  accepts either. The ABL's own charge graphic shows briefly before Linux
+  (inferred from what the user saw).
+- Verified with `systemctl poweroff`: back in 40 s in nura-offcharge.target.
+- Also: unplug logic now waits until the USB-C partner has been seen once.

@@ -1,7 +1,11 @@
 #!/bin/sh
-# systemd generator: boot to the charging screen when the bootloader started the
-# phone because a charger was plugged in while it was off (OFF_CHARGE_SCREEN=1).
-grep -qE '(^| )androidboot\.mode=(chargerlogo|charger)( |$)' /proc/cmdline || exit 0
+# systemd generator: boot to the charging screen when a cable started the phone
+# while it was off (OFF_CHARGE_SCREEN=1). The LG bootloader reports that either
+# with androidboot.mode=chargerlogo or only as the power-on reason "(CBL)": a
+# power-off with the cable in comes back as pon_reason=ON:HR(CBL) without the
+# flag. Restarts, including ours out of the charging screen, are ON:HR(HR).
+cmdline=${NURA_CMDLINE:-/proc/cmdline}
+grep -qE '(^| )(androidboot\.mode=(chargerlogo|charger)|androidboot\.vendor\.lge\.pon_reason=ON:[A-Z0-9_]+\(CBL\),[^ ]*)( |$)' "$cmdline" || exit 0
 v=$(sed -n 's/^OFF_CHARGE_SCREEN=//p' /etc/nura/tweaks.conf 2>/dev/null | tail -1)
 [ "$v" = 0 ] && exit 0
 # never without the program: a missing file must leave the normal boot

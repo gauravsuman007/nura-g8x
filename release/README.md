@@ -16,7 +16,7 @@ G8x). Update soon. Until then, do not leave the phone charging unattended. If
 the screen or back cover lifts, or the phone swells or gets unusually hot,
 unplug it and stop using it.
 
-## New in this release (kernel r18, tweaks r48)
+## New in this release (kernel r18, tweaks r49)
 
 - **Charger safety fix** (above).
 - **Assistant as power key:** no press delay by default (a saved setting is kept;
@@ -26,9 +26,10 @@ unplug it and stop using it.
   phone that is off shows the battery without starting the desktop, with your
   charge limit applied. Hold a side key to start the phone. Unplugging powers
   off; plugging back in within 5 seconds starts the phone. Any failure restarts
-  into a normal boot. LG G8x Tweaks > Battery can switch it off. Tested by
-  booting with the bootloader's charger flag added by hand and with simulated
-  key presses; **not yet tested from a real powered-off phone, nor unplugging.**
+  into a normal boot. LG G8x Tweaks > Battery can switch it off. Tested with a real
+  power-off with the cable in; keys tested with simulated presses.
+  **Not yet tested: plugging into a phone that was off without a cable, and
+  unplugging.**
 - **Charging notification** with "Charge to 100 % once" and a button back to the
   limit (functions tested from the command line; buttons not yet by hand).
 - **Hardware test** in LG G8x Tweaks > Diagnostics; saves a report to Documents
