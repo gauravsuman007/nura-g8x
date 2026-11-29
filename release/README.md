@@ -1,30 +1,23 @@
-# Nura on the LG G8x ThinQ: phone calls release
+# Nura on the LG G8x ThinQ: Wi-Fi recovery release
 
 Images and packages built by GitHub Actions from
 https://github.com/gauravsuman007/nura-g8x (`.github/workflows/images.yml`).
 No vendor firmware is included: on first boot `nura-firmware-loader` copies
 LG's firmware from the phone's own partitions (modem, vendor, dsp, sns).
 
-New in this release:
+New in this release (kernel r17):
 
-- **Voice calls with audio both ways** (earpiece and microphone) on 2G/3G:
-  the ADSP voice drivers (q6voice, from the sdm845-mainline voice series as
-  ported to the SM8150 Surface Duo), a "Voice Call" audio profile used by
-  Calls, and a q6voiced fix that starts the microphone stream. 4G calls
-  (VoLTE) and Wi-Fi calling are not supported yet.
-- **Mobile data fixed**: the first data connection crashed the kernel
-  (IPA v4.1 channel/endpoint swap; affects v2026.11.28.2). Set it up in
-  Settings > Mobile Network: turn on Mobile Data and pick your APN once.
-- ModemManager switches a modem left in calls-only mode to calls + data
-  (no LTE or data before); GNOME Settings now keeps the Mobile Data switch on
-  after the first APN pick (it saved autoconnect off before).
-- **Readable minimum brightness**: the lowest backlight level looked black, and
-  automatic brightness went there in a dark room.
-- GPU score back to its baseline (teo idle governor), camera stream fixes
-  (an instant back-to-back reopen can still hang, known issue).
+- **Wi-Fi comes back after a modem restart.** The Wi-Fi firmware runs on the
+  modem; if the modem restarted (for example after a crash), Wi-Fi could stay
+  dead until a reboot. Tested with deliberately triggered modem crashes.
 
-Known issue: after resuming from sleep the modem firmware can crash, and on
-this phone that may reset it (also in earlier releases).
+Known issue, still open: just after waking from sleep, the modem firmware can
+crash, internal storage can hang or a CPU can lock up. The phone may then
+freeze or reset. It is intermittent and the cause is unknown. 4G calls (VoLTE)
+and Wi-Fi calling do not work.
+
+New in the previous release (v2026.11.28.3): voice calls with audio both ways
+on 2G/3G, working mobile data, and a readable minimum brightness.
 
 Included from earlier releases: USB-C docks with DisplayPort alt mode and
 docked desktop, all three cameras, microphone, speakers, gyroscope,
@@ -67,7 +60,7 @@ itself (`/boot/boot.img` to `boot_<slot>`).
 
 - The ambient light sensor stops after a suspend until the next reboot
   (auto-brightness then stays put); proximity and motion sensors keep working
-- Fingerprint, calls and SMS are not supported yet
+- SMS is untested; see above for calls
 - One external monitor; 4K only at 30 Hz when the dock also carries USB 3
 - About one boot in five may start without sound (known SLIMbus start race);
   a reboot fixes it

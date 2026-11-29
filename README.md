@@ -54,6 +54,11 @@ All of these are configurable under **Settings > LG G8x Tweaks**.
   reset). A rare modem firmware watchdog at suspend entry is not explained;
   r13 recovers a modem crash instead of resetting the phone (tested with
   injected crashes).
+- **Crashes just after waking are still open** (seen with r16 even with Wi-Fi
+  standby off): a modem firmware crash, a storage hang, or a locked-up CPU.
+  The last two can freeze or reset the phone. They are intermittent and the
+  cause is unknown. Kernel r17 fixes one effect: Wi-Fi no
+  longer stays dead until a reboot after the modem restarts.
 - **Wi-Fi standby is off by default** (tweaks r38; the upgrade switches it off
   once). With Wi-Fi kept up during suspend, the WCN3990 firmware can hang on
   wake-up and crash the modem; a second suspend during the recovery can

@@ -2314,3 +2314,46 @@ Brightness (same day, kernel patch 0022): level 1 of 4095 looks black and GNOME'
 brightness goes there in a dark room, so the screen seemed not to turn on. The panel driver maps
 1..4095 onto 24..4095 (24 = darkest level judged usable in a dark room).
 
+
+## FIXED: Wi-Fi stayed dead after a modem restart (2026-11-29, kernel r17 patch 0041)
+
+- Reproducer (deterministic): `rfkill block wlan`, `echo 1 > .../remoteproc1/crash`, unblock. Wi-Fi was dead until
+  reboot. Test: `devtools/modem/wifi-ssr-test.sh` (phone, root).
+- Cause 1: a crash with the interface down left ATH10K_SNOC_FLAG_RECOVERY set; hif_start then assumed the CE
+  interrupts were still enabled and never enabled them (HTT "Service connect timeout"). The driver now tracks the real
+  IRQ state and only runs recovery if the device was running.
+- Cause 2: a start under ~5 s after the modem restart got "config request rejected: 90"; power-up now waits for
+  firmware-ready. First attempt without cause 1's recovery condition failed: the queued recovery sets CRASH_FLUSH
+  under a start in progress (WMI timeouts).
+- Verified by injection (on 2/4/12 s after the crash, 2 crashes with Wi-Fi up, plain off/on). Not yet seen against
+  a spontaneous crash. `devtools/modem/install-snoc.sh` builds and installs just this module.
+
+## OPEN: crashes right after resume (2026-11-29, kernel r16)
+
+- Modem watchdog 0.35-0.45 s after "PM: suspend exit". It also fired 5 s BEFORE a delayed Wi-Fi unblock, so turning
+  Wi-Fi on is not the trigger.
+- UFS stops completing requests (hibern8 enter/exit timeout, or doorbell never clears); ufshcd_err_handler hangs in
+  disable_irq (waiting for the threaded IRQ handler; why is unknown). Also happened with Wi-Fi blocked and the sleep
+  hook disabled (cycle 40). `devtools/modem/rfkill-idle-loop.sh` (Wi-Fi off/on, no suspend): 30/30 clean.
+- RAM boot with the cluster domain-idle-state removed from the DTB: modem watchdog on cycle 6, recovery never
+  finished, hard LOCKUP of a CPU 80 s later (so a second suspend is not needed to hang). Whether aosd was reached in
+  that boot was not measured. Removing cluster sleep did not help.
+- cpuidle state1 disabled on all CPUs: the phone reset silently during the one suspend tried.
+- apps_rsc already has the cluster power domain. v7.0.1-7.0.14 changelogs: no UFS host-driver fix by subject.
+  CONFIG_PM_DEBUG (pm_test) and CONFIG_PM_QOS_CPU_SYSTEM_WAKEUP are off.
+- Later the same day, flashed kernel + stock hook + patch 0041: 150/150 (8 s) and 100/100 (15 s) clean. The 15 s
+  timing had crashed on cycle 17 before. Cause of the change unknown; NOT evidence of a fix.
+- Next: when it reproduces again, a kernel with CONFIG_PM_DEBUG to split device suspend from SoC sleep (pm_test).
+- For unattended tests set kernel.panic=10 and *_panic=1, so a hang reboots (the loop does this).
+- `systemd-sleep` run from an ssh session freezes that session: use systemd-run. musl has no sched_setscheduler.
+
+## VoLTE and Wi-Fi calling (2026-11-29)
+
+- Network (262-02) reports "IMS voice support: yes" on LTE. Modem: voice domain preference cs-preferred, no IMS
+  QMI control services (18/31/32/33) on QRTR, no PDC carrier config, one 3GPP profile with an empty APN.
+- Tested `81voltd` 1.2.0-r1: it publishes IMS data service (QMI 770), but the modem sent no request (reboot with it
+  enabled, then a restart with the modem up). Removed again. At boot it logs "ModemManager QRTR modem not detected
+  on startup" (starts before the modem); its strings say it defers.
+- Missing (inferred): IMS enabled in the modem (carrier MBN or LG's EFS settings), ims-preferred voice domain; then
+  81voltd packaging, and testing call audio over IMS. Both modem changes are persistent: back up EFS and ask first.
+- No on-device Wi-Fi calling (ePDG/IMS client) found.
