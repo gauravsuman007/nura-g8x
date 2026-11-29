@@ -2589,3 +2589,13 @@ tests/run.sh reached its suspend test and the phone reset
   (inferred from what the user saw).
 - Verified with `systemctl poweroff`: back in 40 s in nura-offcharge.target.
 - Also: unplug logic now waits until the USB-C partner has been seen once.
+
+## Release v2026.11.29.4 verified and flashed (2026-11-29)
+
+- CI packages installed from the published repository (NURA_BOOT_UPDATE=0 while
+  testing), RAM boot of the phone-built boot.img: 68 PASS, 10 SKIP, 2 expected
+  WARN (sleep not run). Flashed; boot_b matches /boot/boot.img, 4.20 V.
+- The charging screen was left by physically holding a side key ("side key
+  held" in the journal). Unplug and replug are still untested.
+- `apk add -u <our packages>` would pull ~60 unrelated upgrades;
+  `apk add "linux-nura-lg-mh2lm>=7.0.0-r18"` changes only the kernel.
