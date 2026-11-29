@@ -23,8 +23,9 @@ PAGES = [
     ('Buttons', 'For phones with a broken power button', [
         ('POWER_KEY', 'switch', 'Assistant key as power button',
          'Press: screen off or on. Hold: power menu'),
-        ('POWER_HOLD_MS', 'spin', 'Assistant press time',
-         'Milliseconds before it counts as a power press', 50, 3000, 50),
+        ('POWER_HOLD_MS', 'spin', 'Assistant press delay',
+         'Milliseconds. 0: a plain power key. A delay ignores a brushed key',
+         0, 3000, 50),
         ('RESET_COMBO', 'switch', 'Restart combo',
          'Hold Assistant + Volume Down to restart, even when frozen'),
         ('RESET_HOLD_MS', 'spin', 'Restart combo hold time',

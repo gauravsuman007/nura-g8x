@@ -16,9 +16,11 @@ G8x). Update soon. Until then, do not leave the phone charging unattended. If
 the screen or back cover lifts, or the phone swells or gets unusually hot,
 unplug it and stop using it.
 
-## New in this release (kernel r18, tweaks r47)
+## New in this release (kernel r18, tweaks r48)
 
 - **Charger safety fix** (above).
+- **Assistant as power key:** no press delay by default (a saved setting is kept;
+  set LG G8x Tweaks > Buttons > Assistant press delay to 0).
 - **Charge limit:** a battery already above the limit is now discharged to it.
 - **Charging screen while off** (new, experimental): plugging a charger into a
   phone that is off shows the battery without starting the desktop, with your

@@ -29,7 +29,7 @@ UPOWER_BAT = '/org/freedesktop/UPower/devices/battery_qcom_battery'
 
 BOOL = (0, 1)
 SCHEMA = {   # key: (min, max)
-    'POWER_KEY': BOOL, 'POWER_HOLD_MS': (50, 3000),
+    'POWER_KEY': BOOL, 'POWER_HOLD_MS': (0, 3000),
     'RESET_COMBO': BOOL, 'RESET_HOLD_MS': (3000, 20000),
     'AUTOLOGIN': BOOL, 'FP_CUSTOM': BOOL,
     'WAKE_KEYS': BOOL, 'TOUCH_GUARD': BOOL, 'POCKET_GUARD': BOOL,

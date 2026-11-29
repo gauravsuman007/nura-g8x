@@ -2566,3 +2566,15 @@ tests/run.sh reached its suspend test and the phone reset
 - Tested with repack-ci-ram.py --charger: screen (read back from fb0), blanking,
   limit applied, short press wakes, 3 s hold starts a normal boot. NOT tested: a
   real cold plug, unplug / replug.
+
+## Flashing a local kernel: replace /boot/vmlinuz too (2026-11-29)
+
+- Writing boot.img (partition and /boot) is not enough: any apk run that calls
+  mkinitfs rebuilds /boot/boot.img from the PACKAGED /boot/vmlinuz, and
+  nura-boot-update flashes it. Installing tweaks r48 put the r17 kernel (with
+  the charger bug) back. Replacing /boot/vmlinuz with the tested Image.gz and
+  running mkinitfs gave a boot.img identical to the tested one. The phone's
+  package database still says r17 until the r18 package is installed.
+- nura-keys with power_hold_ms=0 is a plain power key (taps of 0.08 s register
+  with their real length). Default from tweaks r48. The button is one on/off
+  switch in the device tree (gpio-keys), so there is no half press.
