@@ -1,0 +1,237 @@
+From 63cc04171f77d53ab76530cfc61b56637cdaa6f9 Mon Sep 17 00:00:00 2001
+From: Nura G8x <nura-g8x@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 14:03:04 +0100
+Subject: [PATCH] power: supply: qcom: discharge a battery that is above the
+ charge limit
+
+Pausing in hold mode keeps the USB input on, so a battery that is already
+above the end threshold (charged while the limit was not applied, or the
+limit was lowered) stayed there for as long as the cable was in.
+
+qcom_smbx gains charge_behaviour (auto, inhibit-charge, force-discharge);
+force-discharge suspends the USB input. qcom_fg requests it when the
+capacity is more than 1% above the end threshold, until the capacity is
+back at the threshold, then holds as before.
+---
+ drivers/power/supply/qcom_fg.c   | 45 +++++++++++++++++++++++++++-----
+ drivers/power/supply/qcom_smbx.c | 37 +++++++++++++++++++++++---
+ 2 files changed, 72 insertions(+), 10 deletions(-)
+
+diff --git a/drivers/power/supply/qcom_fg.c b/drivers/power/supply/qcom_fg.c
+index 3676ad7..9076b23 100644
+--- a/drivers/power/supply/qcom_fg.c
++++ b/drivers/power/supply/qcom_fg.c
+@@ -99,6 +99,7 @@ struct qcom_fg_chip {
+ 	int charge_start;
+ 	int charge_end;
+ 	bool charge_paused;
++	bool charge_drain;
+ 	bool charge_applied;
+ 	int charge_resync;
+ 
+@@ -900,13 +901,28 @@ static enum power_supply_property qcom_fg_props[] = {
+ 	POWER_SUPPLY_PROP_CHARGE_CONTROL_END_THRESHOLD,
+ };
+ 
+-static void qcom_fg_set_charge_paused(struct qcom_fg_chip *chip, bool pause)
++/*
++ * "drain" (above the limit) asks a charger that can keep its input on while
++ * paused to run from the battery instead. Chargers without charge_behaviour
++ * only get the pause.
++ */
++static void qcom_fg_set_charge_paused(struct qcom_fg_chip *chip, bool pause,
++				      bool drain)
+ {
+-	union power_supply_propval val = { .intval = !pause };
++	union power_supply_propval val;
+ 	int ret;
+ 
+-	ret = power_supply_set_property(chip->chg_psy, POWER_SUPPLY_PROP_STATUS,
++	val.intval = drain ? POWER_SUPPLY_CHARGE_BEHAVIOUR_FORCE_DISCHARGE :
++		     pause ? POWER_SUPPLY_CHARGE_BEHAVIOUR_INHIBIT_CHARGE :
++			     POWER_SUPPLY_CHARGE_BEHAVIOUR_AUTO;
++	ret = power_supply_set_property(chip->chg_psy,
++					POWER_SUPPLY_PROP_CHARGE_BEHAVIOUR,
+ 					&val);
++	if (ret) {
++		val.intval = !pause;
++		ret = power_supply_set_property(chip->chg_psy,
++						POWER_SUPPLY_PROP_STATUS, &val);
++	}
+ 	if (ret) {
+ 		dev_warn(chip->dev, "Failed to %s charging: %d\n",
+ 			 pause ? "pause" : "resume", ret);
+@@ -914,6 +930,7 @@ static void qcom_fg_set_charge_paused(struct qcom_fg_chip *chip, bool pause)
+ 	}
+ 
+ 	chip->charge_paused = pause;
++	chip->charge_drain = drain;
+ 	chip->charge_applied = true;
+ 	chip->charge_resync = 3;
+ 	power_supply_changed(chip->chg_psy);
+@@ -926,6 +943,7 @@ static void qcom_fg_charge_limit_worker(struct work_struct *work)
+ 	int start = READ_ONCE(chip->charge_start);
+ 	int end = READ_ONCE(chip->charge_end);
+ 	bool pause = chip->charge_paused;
++	bool drain = chip->charge_drain;
+ 	union power_supply_propval status;
+ 	int cap;
+ 
+@@ -939,9 +957,20 @@ static void qcom_fg_charge_limit_worker(struct work_struct *work)
+ 	else if (cap <= start)
+ 		pause = false;
+ 
++	/*
++	 * Holding does not bring a battery that is already above the limit
++	 * back down, so discharge it to the limit first. One percent of slack
++	 * keeps gauge jitter from toggling the input.
++	 */
++	if (end >= 100 || cap <= end)
++		drain = false;
++	else if (cap > end + 1)
++		drain = true;
++
+ 	/* The charger keeps the pause across input re-detection itself */
+-	if (pause != chip->charge_paused || !chip->charge_applied)
+-		qcom_fg_set_charge_paused(chip, pause);
++	if (pause != chip->charge_paused || drain != chip->charge_drain ||
++	    !chip->charge_applied)
++		qcom_fg_set_charge_paused(chip, pause, drain);
+ 
+ 	/* The charger reports its new status a moment after the input changes */
+ 	if (!power_supply_get_property(chip->chg_psy, POWER_SUPPLY_PROP_STATUS,
+@@ -954,6 +983,10 @@ static void qcom_fg_charge_limit_worker(struct work_struct *work)
+ 		chip->charge_resync--;
+ 		mod_delayed_work(system_wq, &chip->charge_limit_work,
+ 				 msecs_to_jiffies(3000));
++	} else if (chip->charge_drain) {
++		/* Do not rely on the capacity interrupt to end a drain */
++		mod_delayed_work(system_wq, &chip->charge_limit_work,
++				 msecs_to_jiffies(60000));
+ 	}
+ }
+ 
+@@ -1482,7 +1515,7 @@ static void qcom_fg_shutdown(struct platform_device *pdev)
+ 	WRITE_ONCE(chip->charge_end, 100);
+ 	cancel_delayed_work_sync(&chip->charge_limit_work);
+ 	if (chip->chg_psy && chip->charge_paused)
+-		qcom_fg_set_charge_paused(chip, false);
++		qcom_fg_set_charge_paused(chip, false, false);
+ }
+ 
+ static void qcom_fg_remove(struct platform_device *pdev)
+diff --git a/drivers/power/supply/qcom_smbx.c b/drivers/power/supply/qcom_smbx.c
+index 54f1292..d82c299 100644
+--- a/drivers/power/supply/qcom_smbx.c
++++ b/drivers/power/supply/qcom_smbx.c
+@@ -233,6 +233,7 @@ struct smb_init_register {
+  * @chg_psy:		Charger power supply instance
+  * @pause_lock:		Serialises @charge_paused and the registers it drives
+  * @charge_paused:	Charging is paused on request (status set to 0)
++ * @force_discharge:	Run from the battery on request (charge_behaviour)
+  */
+ struct smb_chip {
+ 	struct device *dev;
+@@ -253,6 +254,7 @@ struct smb_chip {
+ 
+ 	struct mutex pause_lock;
+ 	bool charge_paused;
++	bool force_discharge;
+ };
+ 
+ struct smb_match_data {
+@@ -269,6 +271,7 @@ static enum power_supply_property smb_properties[] = {
+ 	POWER_SUPPLY_PROP_CURRENT_NOW,
+ 	POWER_SUPPLY_PROP_VOLTAGE_NOW,
+ 	POWER_SUPPLY_PROP_STATUS,
++	POWER_SUPPLY_PROP_CHARGE_BEHAVIOUR,
+ 	POWER_SUPPLY_PROP_HEALTH,
+ 	POWER_SUPPLY_PROP_ONLINE,
+ 	POWER_SUPPLY_PROP_USB_TYPE,
+@@ -448,25 +451,29 @@ static bool hold_mode = true;
+  *
+  * In hold mode charging is paused with CHARGING_ENABLE_CMD and the USB input
+  * stays on (the device runs from the charger); otherwise the USB input is
+- * suspended and the battery supplies the device.
++ * suspended and the battery supplies the device. A forced discharge always
++ * suspends the input.
+  */
+ static int smb_apply_charge_pause(struct smb_chip *chip)
+ {
+-	bool paused, hold;
++	bool paused, hold, drain;
+ 	int rc;
+ 
+ 	mutex_lock(&chip->pause_lock);
+ 	paused = chip->charge_paused;
+ 	hold = READ_ONCE(hold_mode);
++	drain = chip->force_discharge;
+ 
+ 	rc = regmap_update_bits(chip->regmap, chip->base + USBIN_CMD_IL,
+ 				USBIN_SUSPEND_BIT,
+-				paused && !hold ? USBIN_SUSPEND_BIT : 0);
++				drain || (paused && !hold) ?
++				USBIN_SUSPEND_BIT : 0);
+ 	if (!rc)
+ 		rc = regmap_update_bits(chip->regmap,
+ 					chip->base + CHARGING_ENABLE_CMD,
+ 					CHARGING_ENABLE_CMD_BIT,
+-					paused && hold ? 0 : CHARGING_ENABLE_CMD_BIT);
++					drain || (paused && hold) ?
++					0 : CHARGING_ENABLE_CMD_BIT);
+ 	mutex_unlock(&chip->pause_lock);
+ 
+ 	if (rc)
+@@ -667,6 +674,16 @@ static int smb_get_property(struct power_supply *psy,
+ 		return smb_get_prop_usb_online(chip, &val->intval);
+ 	case POWER_SUPPLY_PROP_STATUS:
+ 		return smb_get_prop_status(chip, &val->intval);
++	case POWER_SUPPLY_PROP_CHARGE_BEHAVIOUR:
++		mutex_lock(&chip->pause_lock);
++		if (chip->force_discharge)
++			val->intval = POWER_SUPPLY_CHARGE_BEHAVIOUR_FORCE_DISCHARGE;
++		else if (chip->charge_paused)
++			val->intval = POWER_SUPPLY_CHARGE_BEHAVIOUR_INHIBIT_CHARGE;
++		else
++			val->intval = POWER_SUPPLY_CHARGE_BEHAVIOUR_AUTO;
++		mutex_unlock(&chip->pause_lock);
++		return 0;
+ 	case POWER_SUPPLY_PROP_HEALTH:
+ 		return smb_get_prop_health(chip, &val->intval);
+ 	case POWER_SUPPLY_PROP_USB_TYPE:
+@@ -775,6 +792,14 @@ static int smb_set_property(struct power_supply *psy,
+ 		chip->charge_paused = !val->intval;
+ 		mutex_unlock(&chip->pause_lock);
+ 		return smb_apply_charge_pause(chip);
++	case POWER_SUPPLY_PROP_CHARGE_BEHAVIOUR:
++		mutex_lock(&chip->pause_lock);
++		chip->charge_paused = val->intval !=
++				      POWER_SUPPLY_CHARGE_BEHAVIOUR_AUTO;
++		chip->force_discharge = val->intval ==
++				POWER_SUPPLY_CHARGE_BEHAVIOUR_FORCE_DISCHARGE;
++		mutex_unlock(&chip->pause_lock);
++		return smb_apply_charge_pause(chip);
+ 	case POWER_SUPPLY_PROP_CURRENT_MAX:
+ 		return smb_set_current_limit(chip, val->intval);
+ 	default:
+@@ -788,6 +813,7 @@ static int smb_property_is_writable(struct power_supply *psy,
+ {
+ 	switch (psp) {
+ 	case POWER_SUPPLY_PROP_STATUS:
++	case POWER_SUPPLY_PROP_CHARGE_BEHAVIOUR:
+ 	case POWER_SUPPLY_PROP_CURRENT_MAX:
+ 		return 1;
+ 	default:
+@@ -855,6 +881,9 @@ static const struct power_supply_desc smb_psy_desc = {
+ 		     BIT(POWER_SUPPLY_USB_TYPE_UNKNOWN),
+ 	.properties = smb_properties,
+ 	.num_properties = ARRAY_SIZE(smb_properties),
++	.charge_behaviours = BIT(POWER_SUPPLY_CHARGE_BEHAVIOUR_AUTO) |
++			     BIT(POWER_SUPPLY_CHARGE_BEHAVIOUR_INHIBIT_CHARGE) |
++			     BIT(POWER_SUPPLY_CHARGE_BEHAVIOUR_FORCE_DISCHARGE),
+ 	.get_property = smb_get_property,
+ 	.set_property = smb_set_property,
+ 	.property_is_writeable = smb_property_is_writable,
+-- 
+2.50.1 (Apple Git-155)
+

@@ -1,0 +1,7 @@
+{
+  "uuid": "g8x-vowifi@nura",
+  "name": "LG G8x Wi-Fi calling icon",
+  "description": "Shows an icon in the top bar while Wi-Fi calling is registered with the carrier.",
+  "shell-version": ["48"],
+  "session-modes": ["user", "unlock-dialog"]
+}

@@ -1,0 +1,10 @@
+[Unit]
+Description=Load GPS assistance data (XTRA) into the modem
+After=ModemManager.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/nura-gps-assist
+Restart=on-failure
+RestartSec=15min

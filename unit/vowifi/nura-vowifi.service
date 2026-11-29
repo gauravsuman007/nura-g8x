@@ -1,0 +1,15 @@
+[Unit]
+Description=Wi-Fi calling for GNOME Calls (LG G8x, experimental)
+Before=calls-daemon.service app-org.gnome.Calls\x2ddaemon@autostart.service
+
+[Service]
+# Calls reads its SIP password from the secret service. The "session" collection is in
+# memory and never locked (with auto-login the login keyring stays locked).
+ExecStartPre=/bin/sh -c 'secret-tool store --collection=session --label="Calls Password for g8x-vowifi" server 127.0.0.1 username g8x protocol sip < %h/.config/g8x-vowifi/password'
+ExecStart=/usr/libexec/nura-vowifi
+RuntimeDirectory=nura-vowifi
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

@@ -34,6 +34,15 @@ and back up the phone first.
 
 All of these are configurable under **Settings > LG G8x Tweaks**.
 
+**Charging safety:** releases up to v2026.11.29.1 program the charger on the
+wrong scale (a 4.2 V setting means about 4.56 V; current limits are doubled).
+Fixed in kernel r18 (patch 0043): update.
+
+From tweaks r47: a charging screen when the phone is off (experimental; hold a
+side key to start), a charging notification with a one-time full
+charge button, and a hardware test under LG G8x Tweaks > Diagnostics that saves
+a report to Documents.
+
 ## What does not work, or is untested
 
 - **SIM and network registration** work from tweaks r35 with the patched
@@ -41,10 +50,16 @@ All of these are configurable under **Settings > LG G8x Tweaks**.
   the phone registers from the second boot. **Mobile data** works over LTE from kernel r16 (turn on Mobile Data in Settings > Mobile Network and pick your APN
   once); **Voice calls** work
   with audio both ways (earpiece and microphone) from kernel r16 / device r11
-  (q6voice, see LESSONS.md); 4G calls (VoLTE) and Wi-Fi calling do not. **SMS** is
+  (q6voice, see LESSONS.md); 4G calls (VoLTE) do not. Wi-Fi calling is
+  experimental and off by default (LG G8x Tweaks > Calls, from tweaks r39), set
+  up for one carrier (1&1 Germany). A test tool made a clear outgoing call; calls
+  from the Calls app are not yet confirmed. Not for emergency calls. **SMS** is
   untested. Do not force the modem on without a SIM: it crashes the
   modem firmware.
-- **GPS**: the engine runs and NMEA arrives, no fix has been tested.
+- **GPS**: the engine runs and NMEA arrives, no satellite fix has been tested.
+  Satellite assistance data (XTRA) loads daily from tweaks r40.
+  With Location Services on, Wi-Fi/cell location answers in seconds but was only
+  accurate to about 1.4 km in testing.
 - **Headphone jack and headset microphone**: set up, untested.
 - **Camera autofocus**: libcamera's simple pipeline has none; focus is a
   manual control.

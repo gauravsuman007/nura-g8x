@@ -1,0 +1,49 @@
+#!/usr/bin/python3
+"""Sign out of Wi-Fi calling before the phone sleeps, so the carrier does not send
+calls to a sleeping phone, and sign in again afterwards. A system-sleep hook cannot
+do this: systemd freezes user services before it runs those hooks."""
+import os
+import subprocess
+import time
+
+from gi.repository import Gio, GLib
+
+READY = os.path.join(os.environ['XDG_RUNTIME_DIR'], 'nura-vowifi', 'ready')
+LOGIN = ('org.freedesktop.login1', '/org/freedesktop/login1', 'org.freedesktop.login1.Manager')
+bus = Gio.bus_get_sync(Gio.BusType.SYSTEM)
+lock = None
+
+
+def inhibit():
+    global lock
+    reply, fds = bus.call_with_unix_fd_list_sync(
+        *LOGIN, 'Inhibit',
+        GLib.Variant('(ssss)', ('sleep', 'nura-vowifi', 'Sign out of Wi-Fi calling', 'delay')),
+        GLib.VariantType('(h)'), Gio.DBusCallFlags.NONE, -1, None, None)
+    lock = fds.get(reply.unpack()[0])
+
+
+def send(signal):
+    subprocess.run(['systemctl', '--user', 'kill', '--signal=' + signal, 'nura-vowifi.service'], check=False)
+
+
+def on_sleep(_bus, _sender, _path, _iface, _signal, params):
+    global lock
+    if params.unpack()[0]:
+        send('SIGUSR1')
+        end = time.monotonic() + 3          # logind waits 5 s at most
+        while os.path.exists(READY) and time.monotonic() < end:
+            time.sleep(0.1)
+        time.sleep(0.5)                     # let the sign-out reach the carrier
+        if lock is not None:
+            os.close(lock)
+            lock = None
+    else:
+        inhibit()
+        send('SIGUSR2')
+
+
+bus.signal_subscribe(LOGIN[0], LOGIN[2], 'PrepareForSleep', LOGIN[1], None,
+                     Gio.DBusSignalFlags.NONE, on_sleep)
+inhibit()
+GLib.MainLoop().run()

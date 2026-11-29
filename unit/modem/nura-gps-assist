@@ -1,0 +1,21 @@
+#!/bin/sh
+# Give the modem's GNSS engine fresh XTRA assistance data (satellite orbits for the
+# next days), so it need not read them from the satellites: a much faster first fix.
+# The server list comes from the modem (Qualcomm's xtracloud); only the file is
+# requested, nothing about the phone or its position is sent.
+f=/run/nura-gps-assist.bin
+urls=$(mmcli -m any --location-status 2>/dev/null | grep -oE 'https://[A-Za-z0-9./_-]+\.bin')
+[ -n "$urls" ] || { echo "modem not ready, or it lists no XTRA servers"; exit 1; }
+for u in $urls; do
+	wget -q -T 30 -U nura-g8x -O $f "$u" && [ -s $f ] || continue
+	if mmcli -m any --location-inject-assistance-data=$f >/dev/null; then
+		echo "loaded $(wc -c < $f) bytes of assistance data"
+		rm -f $f
+		exit 0
+	fi
+	rm -f $f
+	echo "the modem did not accept the assistance data"
+	exit 1
+done
+echo "no assistance server reachable"
+exit 1

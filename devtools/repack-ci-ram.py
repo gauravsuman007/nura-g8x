@@ -13,6 +13,7 @@ nk = open(kimg,'rb').read() + dtb
 h = bytearray(d[:pg]); struct.pack_into('<I', h, 8, len(nk))
 # CI images before device r7 carry msm.separate_gpu_kms=1 (KMS/GPU split: glmark2 halves, gnome-shell CPU-copies frames)
 c = h[64:576].rstrip(b'\0').replace(b' msm.separate_gpu_kms=1', b'') + (b'' if prod else b' watchdog.handle_boot_enabled=1 watchdog.open_timeout=180 nura.testwd panic=10 softlockup_panic=1 hung_task_panic=1')
+if '--charger' in sys.argv[4:]: c += b' androidboot.mode=chargerlogo'   # as the LG bootloader does when a charger starts it
 assert len(c) < 512 and b'pmos_boot_uuid' in c; h[64:576] = c.ljust(512, b'\0')
 i = hashlib.sha1()
 for b in (nk, rd, b''): i.update(b); i.update(struct.pack('<I', len(b)))

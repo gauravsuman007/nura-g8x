@@ -24,22 +24,23 @@ jobs:
             || { echo "::error::upstream libcamera $ver is outside the G8x pin (<$pin): rebase libcamera-nura-sensors.patch and bump the pin"; exit 1; }
           python3 pmaports/patch-libcamera.py ../pmaports pmaports \
             || { echo "::error::libcamera aport changed: patch-libcamera.py no longer applies"; exit 1; }
-      - name: Cellular patches still apply to Alpine's libqmi and modemmanager
+      - name: Private modem programs against Alpine's versions
+        # libqmi, ModemManager and q6voiced are built inside nura-g8x-tweaks, so they get
+        # upstream fixes only when we move them: warn when Alpine has moved on.
         run: |
           set -e
           git clone -q --depth 1 --filter=blob:none --sparse https://github.com/alpinelinux/aports.git ../aports
-          git -C ../aports sparse-checkout set community/libqmi community/modemmanager
-          python3 pmaports/patch-modem.py ../pmaports ../aports pmaports
-          for p in libqmi modemmanager; do
-            c=$(sed -n 's/^_commit=//p' ../aports/community/$p/APKBUILD)
-            [ -n "$c" ] || { echo "::error::$p aport has no _commit: update patch-modem.py"; exit 1; }
-            n=$( [ $p = libqmi ] && echo libqmi || echo ModemManager )
-            curl -sfL "https://gitlab.freedesktop.org/mobile-broadband/$n/-/archive/$c/$n-$c.tar.gz" | tar -xz -C /tmp
-            for f in pmaports/modem-patches/$p-0*.patch; do
-              patch -d /tmp/$n-$c -p1 < $f \
-                || { echo "::error::$f no longer applies to $p $c: rebase pmaports/modem-patches"; exit 1; }
-            done
-          done
+          git -C ../aports sparse-checkout set community/libqmi community/modemmanager community/q6voiced community/gnome-control-center
+          A=pmaports/device/testing/nura-g8x-tweaks/APKBUILD
+          check() { # name, ours, Alpine's
+            echo "private $1 $2, Alpine $3"
+            [ "$2" = "$3" ] || echo "::warning::Alpine's $1 moved to $3, the G8x private build is $2: rebase its patches and update tweaks"
+          }
+          check libqmi "$(sed -n 's/^_qmicommit=//p' $A)" "$(sed -n 's/^_commit=//p' ../aports/community/libqmi/APKBUILD)"
+          check modemmanager "$(sed -n 's/^_mmcommit=//p' $A)" "$(sed -n 's/^_commit=//p' ../aports/community/modemmanager/APKBUILD)"
+          check q6voiced "$(sed -n 's/^_q6ver=//p' $A)" "$(sed -n 's/^pkgver=//p' ../aports/community/q6voiced/APKBUILD)"
+          python3 pmaports/patch-modem.py ../pmaports ../aports pmaports \
+            || { echo "::error::gnome-control-center aport changed: patch-modem.py no longer applies"; exit 1; }
       - name: libfprint version
         run: |
           want=$(sed -n 's/^_fpver=//p' pmaports/device/testing/nura-g8x-tweaks/APKBUILD)

@@ -2357,3 +2357,212 @@ brightness goes there in a dark room, so the screen seemed not to turn on. The p
 - Missing (inferred): IMS enabled in the modem (carrier MBN or LG's EFS settings), ims-preferred voice domain; then
   81voltd packaging, and testing call audio over IMS. Both modem changes are persistent: back up EFS and ask first.
 - No on-device Wi-Fi calling (ePDG/IMS client) found.
+
+## VoWiFi: IMS registration works over Wi-Fi (2026-11-29)
+
+- 1&1 (home PLMN 262-23, IMS domain from the ISIM) accepts the G8x: ePDG
+  `epdg.epc.mnc023.mcc262.pub.3gppnetwork.org`, SWu IKEv2 with EAP-AKA using the
+  SIM over QRTR, then SIP REGISTER with sec-agree: 200 OK, reg-event NOTIFY.
+- Software: ims-go v0.1.4 (GPL-3.0, userspace IKE/ESP/IP stack, no TUN, no root
+  needed). It ships no carrier profiles: `devtools/vowifi/ims.json` has the three
+  settings 262-23 needs (integrity, encryption, IPsec mode); wfc.json is `[]`
+  (no TS.43 entitlement step). It only switches SIM slots if slot 1 is inactive.
+- Test calls with a first one-shot tool: an outgoing call (2026-11-29) was clear
+  both ways (AMR-WB, ~84 s). The user confirmed this call, made with that tool,
+  not from the Calls app.
+- In the Calls app (`unit/vowifi/`, tweaks r39, off unless VOWIFI=1): a bridge on
+  127.0.0.1:5060 is a SIP registrar and B2BUA for Calls' own SIP provider
+  (G.722 <-> AMR-WB/AMR/PCMU; `g722.go` is bit-exact with ffmpeg). Calls itself is
+  not modified and the mobile (mm) provider stays. No call through Calls over
+  Wi-Fi has been confirmed yet, in either direction. No DTMF. Emergency numbers
+  are refused on this line. Build/test alone: `devtools/vowifi/build.sh`.
+- What GNOME Calls 51 / sofia-sip needed:
+  - Calls sends to 127.0.0.1 from the phone's Wi-Fi address: accept any own address.
+  - After REGISTER it sends OPTIONS to its own AOR without a port (so the bridge
+    must use 5060) and expects the proxy to deliver it back to itself.
+  - The 200 to REGISTER must echo the Contact unchanged, or it never refreshes and
+    the account drops after the expiry. With both, it refreshes every 150 s.
+  - With auto-login the login keyring is locked: the service puts the local
+    password in the secret service's `session` collection at each start.
+  - `auto-use-default-origins` true always dials on the first line (mobile). The
+    setup sets it to false, which shows a line menu in the dial pad.
+- Sleep: systemd freezes user services before system-sleep hooks, so
+  `nura-vowifi-sleep` holds a logind delay inhibitor and signals the bridge
+  (SIGUSR1 sign out, SIGUSR2 sign in). Not tested with a real suspend;
+  NetworkManager takes Wi-Fi down at the same time, so sign-out is best effort.
+- A mobile call on r17 (10:38) logged `q6voiced: Failed to open tx: Invalid
+  argument` and wcd934x TX underflows; the user reported incoming audio missing.
+  OPEN, cause unknown.
+- Go's purego makes a dynamic binary: link with
+  `-ldflags="-I /lib/ld-musl-aarch64.so.1"`.
+- ims-go debug logs contain IMSI, number and IMEI (also dashed, in
+  `urn:gsma:imei:`). Keep logs on the phone, mode 600, redact before sharing.
+- DNS for *.3gppnetwork.org failed from the Mac's resolver; the phone resolved it.
+- LG's Android uses its own strongSwan build for the ePDG plus a proprietary SIM
+  AKA library; its IMS stack is proprietary, so nothing of it is ported.
+
+## GPS and location (2026-11-29)
+
+- GNOME Location Services was off. With it on, GeoClue (default BeaconDB) answers
+  in 0.5-1.5 s ("3GPP + WiFi") but only with about 1.4 km accuracy at the test
+  place.
+- ModemManager cannot load XTRA assistance data. ROOT CAUSE: this modem sends the
+  QMI LOC *indication before the response* (seen for Get Server 0x43 and Get
+  Predicted Orbits Data Source 0x36 in `--log-level=DEBUG --log-file=`).
+  mm-shared-qmi.c evidently starts listening only after the response (inferred from
+  the log and the timeout; source not yet read), so it logs "Failed to receive
+  indication ..." and reports XTRA unsupported (SUPL server too). Fix: connect
+  the indication handler before sending, in every LOC request (check the data
+  injection too). qmicli gets both answers.
+- The earlier XTRA data (2026-11-06, 7 days) was stale; after GPS was enabled the
+  modem reports none. A ModemManager drop-in sorts after `debug.conf`: name
+  temporary overrides `zz-*.conf`.
+- A satellite fix has not been tested.
+
+### Tweaks r39 on the phone (2026-11-29)
+
+- Installed from a local build (`sh tweaks/build-apk.sh`, local key, so
+  --allow-untrusted; not published; `nura-update` uses `apk upgrade -a`, which
+  should put the published r38 back). Checked: switch on/off (off leaves no
+  account or secret), logind inhibitor, SIGUSR1/SIGUSR2 sign out / in, still
+  signed in after 3 min, starts after a reboot. Not checked: a real suspend with
+  the helper, the top-bar icon (needs a new login), any call from Calls.
+- The installed r39 bridge failed 3 times after boot until the modem reported the
+  IMEI; the wrapper now waits for it (in the source, not yet in a built apk).
+- If a build fails with "libqmi ... I/O error", the `nura-apkcache` docker volume
+  holds an older apk of the same version: delete the patched packages from it.
+
+## LEAD: the resume crash and the IPA interrupt thread (2026-11-29, r17)
+
+tests/run.sh reached its suspend test and the phone reset
+(/var/lib/systemd/pstore/console-ramoops-0):
+- UFS `pwr ctrl cmd 0x17 ... completion timeout`, hibern8 enter -110, 1
+  outstanding request.
+- 28 s later: watchdog pretimeout panic; CPU0 was in `irq/191-ipa`,
+  `ipa_interrupt_process` <- `ipa_isr_thread`.
+- HYPOTHESIS (one sample, not proven): `ipa_isr_thread` loops
+  `while (pending & enabled)` with no bound. If an enabled bit stays set (or the
+  registers read all-ones while IPA is not clocked), this SCHED_FIFO thread spins
+  on CPU0. The threaded UFS interrupt is also SCHED_FIFO on CPU0 and would never
+  run: UFS "stops completing requests", and the watchdog is not petted.
+- To test: log pending/enabled and bail out with a WARN after N passes
+  (diagnostic, not a fix), reproduce with the suspend loop on a RAM boot, then
+  fix why the bit does not clear.
+
+## FIXED: GPS assistance data (XTRA) loads (2026-11-29, tweaks r40)
+
+- Patch `modemmanager-0103-qmi-loc-early-indication.diff`: catch each LOC
+  indication from before the request is sent (7 requests had the race). On the
+  phone: XTRA "supported", SUPL server read, no more lost-indication warnings;
+  injection of 48607 bytes moved the validity from 2026-11-06 (expired) to
+  2026-11-29 for 168 h. `nura-gps-assist` (daily timer, GPS_ASSIST=1) does this.
+  MM answers the modem's time-injection request once assistance is detected
+  (from the source; not observed). A satellite fix and its speed are NOT tested.
+- With Location Services on, GeoClue enables A-GPS MSB, which uses the modem's
+  SUPL server (supl.google.com:7275).
+
+## Private modem programs in nura-g8x-tweaks (r40)
+
+- libqmi, ModemManager and q6voiced are built into /usr/lib/nura-g8x and run
+  through service drop-ins; the system packages stay installed and update freely
+  (D-Bus policy, udev rules, mmcli, qmicli come from them; the private qmicli
+  with PDC Get/Set Feature is /usr/lib/nura-g8x/bin/qmicli). No more version
+  pins. Only gnome-control-center is still rebuilt (patch-modem.py).
+- The private copies get no upstream fixes until we move them (upstream-check
+  warns when Alpine's commits differ).
+- Build traps: new patches must be named .diff (default_prepare applies
+  *.patch); ModemManager needs libqmi's *installed* pkg-config file (staging dir,
+  prefix rewritten), -Dsystemdsystemunitdir=no and --sharedstatedir=/var/lib.
+- Alpine's distfiles mirror serves the sources (checksums match Alpine's).
+- Verified: private paths in /proc/<pid>/maps, LTE reconnects, RAM boot with
+  r40: 64 PASS, 10 SKIP, 2 expected WARN (sleep tests run separately). A call
+  with the private q6voiced has NOT been made.
+- FIXED in r41: the Calls daemon did not start at login (flashed boot too).
+  Its autostart entry has X-GNOME-HiddenUnderSystemd=true, so gnome-session
+  (999951.0) skips it, while xdg-desktop-autostart.target, which holds the
+  generated systemd unit, stays inactive (no installed user unit we found
+  references it; inferred cause). unit/calls adds Wants= for that one unit to
+  gnome-session.target, plus Restart=on-failure. Verified after a reboot: Calls
+  running without a manual start, Wi-Fi calling ready. Chatty's daemon has the
+  same flag but was running.
+
+## IPA TX_SUSPEND interrupt re-asserts (2026-11-29, diagnostic module)
+
+- Branch nura-7.0-ipa-diag (a78cdea, do not ship) counts passes of the
+  `ipa_isr_thread` loop. On a normal (awake) boot it hit 1000 passes twice
+  (288 s and 308 s uptime): status 0x00814180, enabled 0x0000400c, so the stuck
+  bit is 14, IPA_IRQ_TX_SUSPEND. Both cleared before 10000 passes.
+- Then 20 x 15 s suspend cycles (ssr-resume-loop.sh): no crash, no modem
+  crash, no further "irq diag" lines, Wi-Fi back in 8 s every time.
+- So the unbounded loop can spin, but this does not show it causes the resume
+  reset. Next: log IRQ_SUSPEND_INFO and the final pass count (unverified ideas:
+  wrong SUSPEND_CLR offset for IPA v4.1, or the source re-asserting until the
+  endpoint resumes). The original ipa.ko.zst is restored on the phone.
+
+## Battery stuck above the charge limit (2026-11-29, kernel r18 patch 0042)
+
+- 94% with a 50-60% limit: hold mode keeps the USB input on, so nothing brought
+  a battery back down once above the limit. How it got there is NOT known (test
+  logs show a slow rise, 84% on 11-27 to 94% on 11-29).
+- Fix: qcom_smbx has charge_behaviour; qcom_fg requests force-discharge (input
+  suspended) when capacity > end+1, until capacity <= end, then holds. While
+  draining the charger reads online=0 (UPower OnBattery stayed false).
+- Tests: power/charge_level fails if above the limit and not draining;
+  charge_limit no longer tries charging unless below the user's limit.
+- Startup: the limit is applied about 14 s after kernel start; charging is
+  allowed until then (small per boot). Shutdown also re-enables charging.
+  Charging while off or in fastboot has not been measured.
+- RAM boot (#19, non-sleep groups): 64 PASS, 10 SKIP, 2 expected WARN, 1 FAIL:
+  geoclue.service hit its 90 s start timeout during boot; a later start
+  succeeded at once (cause unknown). Not flashed; sleep not tested; a drain all
+  the way to 60% has not been observed.
+
+## SAFETY: PM8150B charger programmed on the wrong scale (2026-11-29, patch 0043)
+
+- qcom_smbx used the SMB2 float scale (3.4875 V + 7.5 mV) on the PM8150B
+  (vendor smb5_pm8150b_params: 3.600 V + 10 mV). The 4.2 V setting wrote 0x60 =
+  4.56 V (read from the register); the probe's design-maximum write asked for
+  about 4.8 V on a 4.4 V battery. Current limits (charge, USB input) were 2x.
+  Every release up to v2026.11.29.1 has this.
+- A 20 s one-time full charge test BEFORE the fix ran with the maximum setting;
+  the gauge read 4.47 V. Check register scales before raising any voltage.
+- Fixed: 0x3c = 4.20 V, 0x14 = 1000 mA, full charge 4.40 V at about 0.98 A.
+  The driver reports constant_charge_voltage (read back); power/charge_voltage
+  fails without it, and nura-charge refuses full charge without it.
+- Likely (not proven) why the battery sat far above 4.2 V resting.
+
+## Charge notification, on-phone tests, OTA (tweaks r42-r45)
+
+- nura-charge (root) + nura-charge-notify (user): status notification with
+  "Charge to 100 % once" / "Return to limit". Full session ends on unplug,
+  reboot or service stop. Verified by command: apply, restore, restore on
+  service restart. NOT verified: notification look/buttons, unplug, hold at 100.
+- LG G8x Tweaks > Diagnostics > Hardware test: pkexec nura-hwtest (no suspend
+  tests), redacted output, the app saves to Documents/G8x test results.
+  Verified: runner and report on the phone, app opens. NOT verified: Run button
+  with the password dialog, saving from the UI, the look.
+- Fingerprint tests time out while the lock screen waits for a finger: now SKIP.
+- nura-update: battery check used a path that does not exist; package list was
+  stale; packages installed from a file stay pinned in world (now released).
+- Simulated `apk upgrade` on 2026-11-29: 222 upgrades, 1 new, no conflicts.
+  Not performed. A postmarketos-initramfs upgrade rebuilds boot.img, which
+  nura-boot-update flashes without a boot test or automatic rollback.
+- Off-mode charging screen: no earlier work found in this repo, history or
+  session logs; not built.
+
+## Charging screen while off (2026-11-29, tweaks r47)
+
+- The LG ABL appends androidboot.mode=chargerlogo for a cold boot caused by a
+  charger (strings in abl_b: "Device will boot into off mode charging mode");
+  none of 110 saved boots had it (all warm resets).
+- postmarketOS's charging-sdl (the earlier attempt) only drew a battery for 5 s.
+- unit/offcharge: a systemd generator selects nura-offcharge.target; a Python
+  program draws on /dev/fb0. FailureAction=reboot = normal boot.
+- Traps: the target needs systemd-user-sessions (else PAM refuses SSH,
+  /run/nologin); nura-keys (kernel filter) takes the Assistant key and sends
+  KEY_POWER from its own input device, so read it and inhibit logind's
+  handle-power-key; no SuccessAction=reboot (it would turn a power-off into a
+  restart).
+- Tested with repack-ci-ram.py --charger: screen (read back from fb0), blanking,
+  limit applied, short press wakes, 3 s hold starts a normal boot. NOT tested: a
+  real cold plug, unplug / replug.

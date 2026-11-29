@@ -13,6 +13,9 @@ gi.require_version('Gtk', '4.0')
 gi.require_version('Adw', '1')
 from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
 
+sys.path.insert(0, '/usr/share/nura-g8x-tweaks')
+from nura_hwtest_ui import TestWindow  # noqa: E402
+
 HELPER = '/usr/libexec/nura-tweaks-helper'
 
 # (group title, group description, [(key, kind, title, subtitle, min, max, step)])
@@ -58,6 +61,8 @@ PAGES = [
     ]),
     ('Battery', 'For a phone that stays plugged in, 50/55 % with hold on, 4200 mV '
      'and 1000 mA keep the battery healthiest', [
+        ('OFF_CHARGE_SCREEN', 'switch', 'Charging screen when off',
+         'A charger shows the battery without starting the phone. Hold a side key to start'),
         ('CHARGE_LIMIT', 'switch', 'Charge limit',
          'Same as "Preserve Battery Health" in Settings, Power, with the values below'),
         ('CHARGE_LIMIT_START', 'spin', 'Resume charging below', 'Percent', 20, 95, 1),
@@ -97,6 +102,15 @@ PAGES = [
         ('WIFI_STABLE_MAC', 'switch', 'Stable Wi-Fi address',
          'Same MAC (and so the same DHCP address) on every boot'),
     ]),
+    ('Location', None, [
+        ('GPS_ASSIST', 'switch', 'GPS assistance data',
+         'Once a day, download satellite orbit data from Qualcomm for a faster GPS fix'),
+    ]),
+    ('Calls', None, [
+        ('VOWIFI', 'switch', 'Wi-Fi calling (experimental)',
+         'Adds a "Wi-Fi Calling" line to Calls; choose it in the dial pad. Set up for '
+         '1&1 Germany only. Not for emergency calls. The icon appears after the next login'),
+    ]),
     ('Sensors', None, [
         ('GYRO', 'switch', 'Gyroscope', 'Motion input for games and apps'),
         ('SENSOR_CHECK', 'switch', 'Sensor start check',
@@ -107,6 +121,9 @@ PAGES = [
 
 def apply_user(values):
     """Settings that live in the user's GNOME session, not in the helper."""
+    if 'VOWIFI' in values:   # idempotent; "disable" does nothing if never enabled
+        subprocess.run(['nura-vowifi-setup',
+                        'enable' if values['VOWIFI'] == '1' else 'disable'], check=False)
     if 'AUTO_SUSPEND_MIN' in values:
         m = int(values['AUTO_SUSPEND_MIN'] or 0)
         g = Gio.Settings.new('org.gnome.settings-daemon.plugins.power')
@@ -142,6 +159,13 @@ class Window(Adw.ApplicationWindow):
             for key, kind, label, sub, *rng in items:
                 group.add(self.make_row(key, kind, label, sub, rng))
             page.add(group)
+        group = Adw.PreferencesGroup(title='Diagnostics')
+        row = Adw.ActionRow(title='Hardware test', activatable=True,
+                            subtitle='Check the phone and save a report for the developer')
+        row.add_suffix(Gtk.Image(icon_name='go-next-symbolic'))
+        row.connect('activated', lambda _r: TestWindow(self).present())
+        group.add(row)
+        page.add(group)
         view.set_content(page)
         self.toasts.set_child(view)
         self.set_content(self.toasts)
@@ -160,6 +184,7 @@ class Window(Adw.ApplicationWindow):
             row.set_value(int(val or lo))
             row.connect('notify::value', self.on_change, key)
         if sub:
+            row.set_use_markup(False)   # "1&1" is text, not markup
             row.set_subtitle(sub)
         self.rows[key] = row
         return row

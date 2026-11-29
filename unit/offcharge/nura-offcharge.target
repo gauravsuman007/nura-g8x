@@ -1,0 +1,10 @@
+[Unit]
+Description=LG G8x charging while off
+Requires=basic.target
+After=basic.target
+Conflicts=rescue.service rescue.target
+AllowIsolate=yes
+# USB networking and SSH stay available for rescue
+Wants=nura-offcharge.service nura-tweaks-apply.service nura-usb-mac.service unudhcpd@usb0.service NetworkManager.service sshd.service
+# without it /run/nologin stays and the rescue SSH login is refused
+Wants=systemd-user-sessions.service

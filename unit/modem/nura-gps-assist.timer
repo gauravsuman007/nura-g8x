@@ -1,0 +1,9 @@
+[Unit]
+Description=Refresh GPS assistance data daily
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=24h
+
+[Install]
+WantedBy=timers.target

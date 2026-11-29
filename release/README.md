@@ -1,23 +1,51 @@
-# Nura on the LG G8x ThinQ: Wi-Fi recovery release
+# Nura on the LG G8x ThinQ: charger safety fix, charging screen
 
 Images and packages built by GitHub Actions from
 https://github.com/gauravsuman007/nura-g8x (`.github/workflows/images.yml`).
 No vendor firmware is included: on first boot `nura-firmware-loader` copies
 LG's firmware from the phone's own partitions (modem, vendor, dsp, sns).
 
-New in this release (kernel r17):
+## IMPORTANT: safety fix, update if you run an earlier release
 
-- **Wi-Fi comes back after a modem restart.** The Wi-Fi firmware runs on the
-  modem; if the modem restarted (for example after a crash), Wi-Fi could stay
-  dead until a reboot. Tested with deliberately triggered modem crashes.
+**Releases up to v2026.11.29.1 programmed the battery charger on the wrong
+scale.** A 4.20 V charging voltage setting meant about 4.56 V, the setting used
+until the tweaks load asked for the charger's maximum (about 4.8 V) on a 4.40 V
+battery, and the charging and USB input current limits were twice the intended
+values. Kernel r18 fixes this (checked by reading the charger registers on a
+G8x). Update soon. Until then, do not leave the phone charging unattended. If
+the screen or back cover lifts, or the phone swells or gets unusually hot,
+unplug it and stop using it.
 
-Known issue, still open: just after waking from sleep, the modem firmware can
-crash, internal storage can hang or a CPU can lock up. The phone may then
-freeze or reset. It is intermittent and the cause is unknown. 4G calls (VoLTE)
-and Wi-Fi calling do not work.
+## New in this release (kernel r18, tweaks r47)
 
-New in the previous release (v2026.11.28.3): voice calls with audio both ways
-on 2G/3G, working mobile data, and a readable minimum brightness.
+- **Charger safety fix** (above).
+- **Charge limit:** a battery already above the limit is now discharged to it.
+- **Charging screen while off** (new, experimental): plugging a charger into a
+  phone that is off shows the battery without starting the desktop, with your
+  charge limit applied. Hold a side key to start the phone. Unplugging powers
+  off; plugging back in within 5 seconds starts the phone. Any failure restarts
+  into a normal boot. LG G8x Tweaks > Battery can switch it off. Tested by
+  booting with the bootloader's charger flag added by hand and with simulated
+  key presses; **not yet tested from a real powered-off phone, nor unplugging.**
+- **Charging notification** with "Charge to 100 % once" and a button back to the
+  limit (functions tested from the command line; buttons not yet by hand).
+- **Hardware test** in LG G8x Tweaks > Diagnostics; saves a report to Documents
+  with addresses, network names and device IDs removed.
+- **Wi-Fi calling** (experimental, off by default, set up for 1&1 Germany only;
+  not for emergency calls). Calls from the Calls app are not yet confirmed.
+- **Calls starts at login** (before, it did not, so incoming calls might not ring).
+- **Location:** GPS satellite assistance data loads (daily); a ModemManager bug
+  that blocked it is fixed. With Location Services on, assisted GPS uses the
+  modem's SUPL server (supl.google.com). A satellite fix is not tested.
+- **Updates:** ModemManager, libqmi and q6voiced are now private copies inside
+  the tweaks package, so the system packages are no longer pinned. `nura-update`
+  fixes: the battery check, and packages installed from files update again.
+
+Known issues: just after waking from sleep, the modem firmware can crash,
+storage can hang or a CPU can lock up (intermittent, cause unknown); sleep was
+not retested for this release. 4G calls (VoLTE) do not work. A system upgrade
+that rebuilds the boot image (kernel or initramfs) is written to the boot
+partition without a boot test or automatic rollback.
 
 Included from earlier releases: USB-C docks with DisplayPort alt mode and
 docked desktop, all three cameras, microphone, speakers, gyroscope,

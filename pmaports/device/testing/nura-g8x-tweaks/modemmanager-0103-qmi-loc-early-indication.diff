@@ -1,0 +1,222 @@
+From: Nura G8x <nura-g8x@users.noreply.github.com>
+Subject: [PATCH] shared-qmi: don't lose LOC indications sent before the response
+
+On the SM8150 modem of the LG G8x the indication of several LOC requests
+arrives before the request's response. The indication handler was only
+connected once the response had arrived, so it was missed: "Failed to receive
+indication with the predicted orbits data source", assistance data (XTRA)
+reported as unsupported, and the SUPL server could not be read.
+
+Catch the indication from before the request is sent and hand it to the
+handler once the response is in.
+---
+diff --git a/src/mm-shared-qmi.c b/src/mm-shared-qmi.c
+index 785a332..65bc60c 100644
+--- a/src/mm-shared-qmi.c
++++ b/src/mm-shared-qmi.c
+@@ -4891,6 +4891,70 @@ mm_shared_qmi_3gpp_scan_networks (MMIfaceModem3gpp    *self,
+     scan_context_step (task);
+ }
+ 
++/*****************************************************************************/
++/* Some modems send a LOC indication before the response to the request. A
++ * handler connected only once the response has arrived misses it, so catch the
++ * indication from before the request is sent, and hand it over afterwards. */
++
++typedef struct {
++    GObject        *client;
++    gulong          id;
++    gpointer        output;
++    gpointer      (*ref)   (gpointer output);
++    GDestroyNotify  unref;
++} LocEarlyIndication;
++
++static void
++loc_early_indication_free (LocEarlyIndication *early)
++{
++    if (early->id)
++        g_signal_handler_disconnect (early->client, early->id);
++    if (early->output)
++        early->unref (early->output);
++    g_object_unref (early->client);
++    g_free (early);
++}
++
++static void
++loc_early_indication_cb (GObject            *client,
++                         gpointer            output,
++                         LocEarlyIndication *early)
++{
++    if (!early->output)
++        early->output = early->ref (output);
++}
++
++static void
++loc_early_indication_catch (GTask          *task,
++                            gpointer        client,
++                            const gchar    *signal,
++                            GCallback       ref,
++                            GCallback       unref)
++{
++    LocEarlyIndication *early;
++
++    early = g_new0 (LocEarlyIndication, 1);
++    early->client = G_OBJECT (g_object_ref (client));
++    early->ref = (gpointer (*) (gpointer)) ref;
++    early->unref = (GDestroyNotify) unref;
++    early->id = g_signal_connect (client, signal, G_CALLBACK (loc_early_indication_cb), early);
++    g_object_set_data_full (G_OBJECT (task), "loc-early-indication", early,
++                            (GDestroyNotify) loc_early_indication_free);
++}
++
++/* Call last, after connecting the real handler: @handler consumes the task. */
++#define LOC_EARLY_INDICATION_REPLAY(task, client, handler) G_STMT_START {          \
++    LocEarlyIndication *early_ = g_object_steal_data (G_OBJECT (task),             \
++                                                      "loc-early-indication");     \
++    if (early_) {                                                                  \
++        g_signal_handler_disconnect (early_->client, early_->id);                  \
++        early_->id = 0;                                                            \
++        if (early_->output)                                                        \
++            handler (client, early_->output, task);                                \
++        loc_early_indication_free (early_);                                        \
++    }                                                                              \
++} G_STMT_END
++
+ /*****************************************************************************/
+ /* Location: Set SUPL server */
+ 
+@@ -5082,6 +5146,8 @@ loc_set_server_ready (QmiClientLoc *client,
+                                              task);
+ 
+     qmi_message_loc_set_server_output_unref (output);
++
++    LOC_EARLY_INDICATION_REPLAY (task, client, loc_location_set_server_indication_cb);
+ }
+ 
+ static void
+@@ -5116,6 +5182,9 @@ loc_set_supl_server (GTask *task)
+     else
+         qmi_message_loc_set_server_input_set_url (input, ctx->supl, NULL);
+ 
++    loc_early_indication_catch (task, QMI_CLIENT_LOC (ctx->client), "set-server",
++                                G_CALLBACK (qmi_indication_loc_set_server_output_ref),
++                                G_CALLBACK (qmi_indication_loc_set_server_output_unref));
+     qmi_client_loc_set_server (
+         QMI_CLIENT_LOC (ctx->client),
+         input,
+@@ -5415,6 +5484,8 @@ loc_get_server_ready (QmiClientLoc *client,
+                                              task);
+ 
+     qmi_message_loc_get_server_output_unref (output);
++
++    LOC_EARLY_INDICATION_REPLAY (task, client, loc_location_get_server_indication_cb);
+ }
+ 
+ static void
+@@ -5440,6 +5511,9 @@ loc_load_supl_server (GTask *task)
+         (QMI_LOC_SERVER_ADDRESS_TYPE_IPV4 | QMI_LOC_SERVER_ADDRESS_TYPE_URL),
+         NULL);
+ 
++    loc_early_indication_catch (task, QMI_CLIENT_LOC (ctx->client), "get-server",
++                                G_CALLBACK (qmi_indication_loc_get_server_output_ref),
++                                G_CALLBACK (qmi_indication_loc_get_server_output_unref));
+     qmi_client_loc_get_server (
+         QMI_CLIENT_LOC (ctx->client),
+         input,
+@@ -6493,6 +6567,8 @@ loc_set_operation_mode_ready (QmiClientLoc *client,
+                                              task);
+ 
+     qmi_message_loc_set_operation_mode_output_unref (output);
++
++    LOC_EARLY_INDICATION_REPLAY (task, client, loc_location_set_operation_mode_indication_cb);
+ }
+ 
+ static void
+@@ -6567,6 +6643,9 @@ loc_location_get_operation_mode_indication_cb (QmiClientLoc
+ 
+     input = qmi_message_loc_set_operation_mode_input_new ();
+     qmi_message_loc_set_operation_mode_input_set_operation_mode (input, mode, NULL);
++    loc_early_indication_catch (task, QMI_CLIENT_LOC (ctx->client), "set-operation-mode",
++                                G_CALLBACK (qmi_indication_loc_set_operation_mode_output_ref),
++                                G_CALLBACK (qmi_indication_loc_set_operation_mode_output_unref));
+     qmi_client_loc_set_operation_mode (
+         QMI_CLIENT_LOC (ctx->client),
+         input,
+@@ -6614,6 +6693,8 @@ loc_get_operation_mode_ready (QmiClientLoc *client,
+                                              task);
+ 
+     qmi_message_loc_get_operation_mode_output_unref (output);
++
++    LOC_EARLY_INDICATION_REPLAY (task, client, loc_location_get_operation_mode_indication_cb);
+ }
+ 
+ static void
+@@ -6656,6 +6737,9 @@ set_gps_operation_mode (MMSharedQmi         *self,
+                                         NULL);
+     if (client) {
+         ctx->client = g_object_ref (client);
++        loc_early_indication_catch (task, QMI_CLIENT_LOC (ctx->client), "get-operation-mode",
++                                    G_CALLBACK (qmi_indication_loc_get_operation_mode_output_ref),
++                                    G_CALLBACK (qmi_indication_loc_get_operation_mode_output_unref));
+         qmi_client_loc_get_operation_mode (
+             QMI_CLIENT_LOC (ctx->client),
+             NULL,
+@@ -7623,6 +7707,8 @@ loc_location_get_predicted_orbits_data_source_ready (QmiClientLoc *client,
+                                              task);
+ 
+     qmi_message_loc_get_predicted_orbits_data_source_output_unref (output);
++
++    LOC_EARLY_INDICATION_REPLAY (task, client, loc_location_get_predicted_orbits_data_source_indication_cb);
+ }
+ 
+ void
+@@ -7648,6 +7734,9 @@ mm_shared_qmi_location_load_supported_assistance_data (MMIfaceModemLocation  *se
+     ctx->client = QMI_CLIENT_LOC (g_object_ref (client));
+     g_task_set_task_data (task, ctx, (GDestroyNotify)load_supported_assistance_data_context_free);
+ 
++    loc_early_indication_catch (task, ctx->client, "get-predicted-orbits-data-source",
++                                G_CALLBACK (qmi_indication_loc_get_predicted_orbits_data_source_output_ref),
++                                G_CALLBACK (qmi_indication_loc_get_predicted_orbits_data_source_output_unref));
+     qmi_client_loc_get_predicted_orbits_data_source (ctx->client,
+                                                      NULL,
+                                                      10,
+@@ -7772,6 +7861,9 @@ inject_xtra_data_ready (QmiClientLoc *client,
+     ctx->timeout_id = g_timeout_add_seconds (10,
+                                              (GSourceFunc)loc_location_inject_data_indication_timed_out,
+                                              task);
++
++    LOC_EARLY_INDICATION_REPLAY (task, client, loc_location_inject_xtra_data_indication_cb);
++
+ out:
+     if (output)
+         qmi_message_loc_inject_xtra_data_output_unref (output);
+@@ -7825,6 +7917,9 @@ inject_xtra_data_next (GTask *task)
+ 
+     mm_obj_dbg (self, "injecting xtra data: %" G_GSIZE_FORMAT " bytes (%u/%u)",
+                 count, (guint) ctx->n_part, (guint) ctx->total_parts);
++    loc_early_indication_catch (task, ctx->client, "inject-xtra-data",
++                                G_CALLBACK (qmi_indication_loc_inject_xtra_data_output_ref),
++                                G_CALLBACK (qmi_indication_loc_inject_xtra_data_output_unref));
+     qmi_client_loc_inject_xtra_data (ctx->client,
+                                      input,
+                                      10,
+@@ -7921,6 +8016,9 @@ inject_predicted_orbits_data_ready (QmiClientLoc *client,
+     ctx->timeout_id = g_timeout_add_seconds (10,
+                                              (GSourceFunc)loc_location_inject_data_indication_timed_out,
+                                              task);
++
++    LOC_EARLY_INDICATION_REPLAY (task, client, loc_location_inject_predicted_orbits_data_indication_cb);
++
+ out:
+     if (output)
+         qmi_message_loc_inject_predicted_orbits_data_output_unref (output);
+@@ -7978,6 +8076,9 @@ inject_assistance_data_next (GTask *task)
+ 
+     mm_obj_dbg (self, "injecting predicted orbits data: %" G_GSIZE_FORMAT " bytes (%u/%u)",
+                 count, (guint) ctx->n_part, (guint) ctx->total_parts);
++    loc_early_indication_catch (task, ctx->client, "inject-predicted-orbits-data",
++                                G_CALLBACK (qmi_indication_loc_inject_predicted_orbits_data_output_ref),
++                                G_CALLBACK (qmi_indication_loc_inject_predicted_orbits_data_output_unref));
+     qmi_client_loc_inject_predicted_orbits_data (ctx->client,
+                                                  input,
+                                                  10,

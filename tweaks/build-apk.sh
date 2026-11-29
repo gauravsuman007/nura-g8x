@@ -9,6 +9,7 @@ docker run --rm -v "$PWD":/n -w /n alpine:3.22 sh -c '
 	apk add -q tar gzip >/dev/null
 	T=$(mktemp -d); mkdir -p $T/files
 	cp -r unit tweaks $T/files/
+	mkdir -p $T/files/tests && cp tests/phone/hwtest.py $T/files/tests/
 	find $T/files -name __pycache__ -prune -exec rm -rf {} +
 	find $T/files -name "._*" -delete
 	tar --sort=name --mtime=2026-01-01 --owner=0 --group=0 --numeric-owner \

@@ -1,0 +1,266 @@
+#!/usr/bin/python3
+"""Charging-while-off screen for the LG G8x.
+
+The LG bootloader adds androidboot.mode=chargerlogo to the kernel command line
+when a charger starts a phone that was off. nura-offcharge-generator then boots
+nura-offcharge.target, which runs this instead of the desktop.
+
+  hold a side key (Volume Up, Volume Down or Assistant)   start the phone
+  press one briefly                                       show the screen
+  unplug and plug in again within 5 s                     start the phone
+  unplug                                                  power off
+
+Starting the phone is a restart: a restart has no charger boot reason, so it
+boots normally. Any failure here also restarts (FailureAction in the unit), so
+a broken screen or key never leaves a phone without a power button stuck.
+
+  nura-offcharge --render FILE.ppm [percent] [status]     draw one frame (tests)
+"""
+import fcntl
+import glob
+import mmap
+import os
+import runpy
+import select
+import struct
+import subprocess
+import sys
+import time
+
+BAT = '/sys/class/power_supply/qcom-battery'
+PARTNER = '/sys/class/typec/port0-partner'
+BACKLIGHT = '/sys/class/backlight/r66456-bl'
+HOLD_S = 1.5          # side key held this long starts the phone
+SHOW_S = 12           # screen on after boot, plug-in or a key press
+REPLUG_S = 5          # unplugged: power off after this, unless plugged again
+# nura-keys: with POWER_KEY=1 that driver takes the Assistant key and sends
+# KEY_POWER from its own device once it has been down for POWER_HOLD_MS
+KEY_DEVICES = ('gpio-keys', 'pm8941_resin', 'pm8941_pwrkey', 'nura-keys')
+KEYS = (114, 115, 116, 583)   # volume down, volume up, power, assistant
+EVENT = struct.Struct('llHHi')
+
+W, H = 1080, 2340
+BLACK, WHITE, GREY = (0, 0, 0), (255, 255, 255), (130, 130, 130)
+GREEN, AMBER, RED = (61, 220, 132), (255, 179, 0), (255, 82, 82)
+
+# 5x7 capitals and digits, one string of 5-bit rows per glyph
+FONT = {
+    'A': '0e11111f111111', 'B': '1e11111e11111e', 'C': '0e11101010110e',
+    'D': '1e11111111111e', 'E': '1f10101e10101f', 'F': '1f10101e101010',
+    'G': '0e11101713110f', 'H': '1111111f111111', 'I': '0e04040404040e',
+    'K': '11121418141211', 'L': '1010101010101f', 'M': '111b1515111111',
+    'N': '11191915131311', 'O': '0e11111111110e', 'P': '1e11111e101010',
+    'R': '1e11111e141211', 'S': '0f10100e01011e', 'T': '1f040404040404',
+    'U': '1111111111110e', 'V': '11111111110a04', 'W': '1111111515150a',
+    'Y': '11110a04040404', '0': '0e11131519110e', '1': '040c040404040e',
+    '2': '0e11010204081f', '3': '1f02040201110e', '4': '02060a121f0202',
+    '5': '1f101e0101110e', '6': '0608101e11110e', '7': '1f010204080808',
+    '8': '0e11110e11110e', '9': '0e11110f01020c', '%': '18190204081303',
+    ' ': '00000000000000', '-': '0000001f000000', '.': '00000000000c0c',
+}
+
+
+class Canvas:
+    def __init__(self, stride):
+        self.stride = stride
+        self.buf = bytearray(stride * H)
+
+    def rect(self, x, y, w, h, color):
+        x0, y0 = max(x, 0), max(y, 0)
+        x1, y1 = min(x + w, W), min(y + h, H)
+        if x1 <= x0 or y1 <= y0:
+            return
+        row = bytes((color[2], color[1], color[0], 255)) * (x1 - x0)
+        for line in range(y0, y1):
+            at = line * self.stride + x0 * 4
+            self.buf[at:at + len(row)] = row
+
+    def text(self, y, text, scale, color):
+        """Centred line of text."""
+        x = (W - (len(text) * 6 - 1) * scale) // 2
+        for ch in text.upper():
+            rows = bytes.fromhex(FONT.get(ch, FONT[' ']))
+            for r, bits in enumerate(rows):
+                for c in range(5):
+                    if bits & (16 >> c):
+                        self.rect(x + c * scale, y + r * scale, scale, scale, color)
+            x += 6 * scale
+
+
+def draw(canvas, cap, line1, line2, fill, limit):
+    """fill: 0..100, the level drawn in the battery (animated while charging)."""
+    canvas.buf[:] = bytes(len(canvas.buf))
+    bw, bh, t = 420, 760, 18
+    x, y = (W - bw) // 2, 560
+    canvas.rect(x + bw // 2 - 80, y - 54, 160, 54, WHITE)
+    for r in ((x, y, bw, t), (x, y + bh - t, bw, t), (x, y, t, bh), (x + bw - t, y, t, bh)):
+        canvas.rect(*r, WHITE)
+    inner = bh - 4 * t
+    level = inner * max(0, min(fill, 100)) // 100
+    color = RED if cap <= 15 else GREEN
+    canvas.rect(x + 2 * t, y + 2 * t + inner - level, bw - 4 * t, level, color)
+    if limit < 100:     # the charge limit as a line across the battery
+        ly = y + 2 * t + inner - inner * limit // 100
+        canvas.rect(x - 40, ly - 3, bw + 80, 6, AMBER)
+    canvas.text(1420, '%d%%' % cap, 26, WHITE)
+    canvas.text(1690, line1, 9, WHITE)
+    canvas.text(1790, line2, 7, GREY)
+    canvas.text(2140, 'Hold a side key to start', 7, GREY)
+
+
+def read(path, default=''):
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:
+        return default
+
+
+def describe(status, behaviour, cfg):
+    end = int(cfg.get('CHARGE_LIMIT_END', 100))
+    limited = cfg.get('CHARGE_LIMIT') == '1' and end < 100
+    note = 'Limit %s-%d%%' % (cfg.get('CHARGE_LIMIT_START'), end) if limited else 'No charge limit'
+    if 'force-discharge]' in behaviour:
+        return 'Draining to limit', note
+    if status == 'Charging':
+        return 'Charging', note
+    if limited:
+        return 'Holding at limit', note
+    return 'Charged' if status == 'Full' else 'Not charging', note
+
+
+class Screen:
+    def __init__(self):
+        self.fb = os.open('/dev/fb0', os.O_RDWR)
+        stride = int(read('/sys/class/graphics/fb0/stride'))
+        size = read('/sys/class/graphics/fb0/virtual_size').split(',')
+        if int(size[0]) < W or int(size[1]) < H or stride < W * 4:
+            raise RuntimeError('unexpected framebuffer %s stride %d' % (size, stride))
+        self.canvas = Canvas(stride)
+        self.mem = mmap.mmap(self.fb, stride * H)
+        try:    # stop the text console from drawing over the picture
+            self.tty = os.open('/dev/tty1', os.O_RDWR)
+            fcntl.ioctl(self.tty, 0x4B3A, 1)        # KDSETMODE KD_GRAPHICS
+        except OSError as e:
+            print('nura-offcharge: console:', e, flush=True)
+        self.level = int(read(BACKLIGHT + '/max_brightness', '4095')) // 5
+        self.on = None
+        self.power(True)
+
+    def power(self, on):
+        if on == self.on:
+            return
+        with open(BACKLIGHT + '/bl_power', 'w') as f:
+            f.write('0' if on else '4')
+        if on:
+            with open(BACKLIGHT + '/brightness', 'w') as f:
+                f.write(str(self.level))
+        self.on = on
+
+    def show(self):
+        self.mem[:] = self.canvas.buf
+        try:    # make the driver pick up the new picture
+            fcntl.ioctl(self.fb, 0x4606, struct.pack('8I', W, H, W, H, 0, 0, 32, 0) + bytes(128))
+        except OSError:
+            pass
+
+
+def open_keys():
+    fds = []
+    for dev in glob.glob('/sys/class/input/event*'):
+        if read(dev + '/device/name') in KEY_DEVICES:
+            fds.append(os.open('/dev/input/' + os.path.basename(dev), os.O_RDONLY | os.O_NONBLOCK))
+    if not fds:
+        raise RuntimeError('no side key devices')
+    return fds
+
+
+def finish(action, screen, message):
+    print('nura-offcharge: %s (%s)' % (action, message), flush=True)
+    if action == 'reboot':
+        draw(screen.canvas, int(read(BAT + '/capacity', '0')), 'Starting', '', 0, 100)
+        screen.power(True)
+        screen.show()
+    else:
+        screen.power(False)
+    # -i: our own block inhibitor must not stop the shutdown
+    subprocess.run(['systemctl', '--no-block', '-i', action], check=True)
+    time.sleep(120)    # the shutdown stops this service meanwhile
+    raise RuntimeError('%s did not happen' % action)
+
+
+def run():
+    charge = runpy.run_path('/usr/libexec/nura-charge', run_name='nura_charge')
+    screen, keys = Screen(), open_keys()
+    start = time.monotonic()
+    awake_until = start + SHOW_S
+    held, unplugged_at, frame, next_limit = {}, None, 0, 0.0
+    cfg = charge['config']()
+    while True:
+        now = time.monotonic()
+        if now >= next_limit:      # the charge limit from LG G8x Tweaks, re-asserted
+            cfg = charge['config']()
+            charge['configured_values'](cfg)
+            next_limit = now + 5
+        timeout = 0.25 if screen.on or held else 1.0
+        for fd in select.select(keys, [], [], timeout)[0]:
+            data = os.read(fd, EVENT.size * 32)
+            for at in range(0, len(data) - EVENT.size + 1, EVENT.size):
+                _s, _us, kind, code, value = EVENT.unpack_from(data, at)
+                if kind != 1 or code not in KEYS:
+                    continue
+                if value == 1:
+                    held[code] = time.monotonic()
+                    awake_until = time.monotonic() + SHOW_S
+                elif value == 0:
+                    held.pop(code, None)
+        now = time.monotonic()
+        if any(now - since >= HOLD_S for since in held.values()):
+            finish('reboot', screen, 'side key held')
+        if not os.path.exists(PARTNER):
+            if unplugged_at is None:
+                unplugged_at = now
+                awake_until = now + REPLUG_S
+            elif now - unplugged_at >= REPLUG_S:
+                finish('poweroff', screen, 'unplugged')
+        elif unplugged_at is not None:
+            if now - unplugged_at >= 1:
+                finish('reboot', screen, 'unplugged and plugged in again')
+            unplugged_at = None
+        if now < awake_until:
+            cap = int(read(BAT + '/capacity', '0'))
+            status = read(BAT + '/status')
+            behaviour = read('/sys/class/power_supply/pm8150b-charger/charge_behaviour')
+            line1, line2 = describe(status, behaviour, cfg)
+            if unplugged_at is not None:
+                line1, line2 = 'Unplugged', 'Plug in again to start'
+            fill = cap
+            if status == 'Charging':     # sweep upwards from the current level
+                frame = (frame + 1) % 12
+                fill = cap + (100 - cap) * frame // 11
+            limit = int(cfg.get('CHARGE_LIMIT_END', 100)) if cfg.get('CHARGE_LIMIT') == '1' else 100
+            draw(screen.canvas, cap, line1, line2, fill, limit)
+            screen.show()
+            screen.power(True)
+        else:
+            screen.power(False)
+
+
+def main(argv):
+    if argv[:1] == ['--render']:
+        canvas = Canvas(W * 4)
+        cap = int(argv[2]) if len(argv) > 2 else 55
+        line1, line2 = describe(argv[3] if len(argv) > 3 else 'Charging', '[auto]',
+                                {'CHARGE_LIMIT': '1', 'CHARGE_LIMIT_START': '50', 'CHARGE_LIMIT_END': '60'})
+        draw(canvas, cap, line1, line2, cap, 60)
+        with open(argv[1], 'wb') as f:
+            f.write(b'P6 %d %d 255\n' % (W, H))
+            rgb = bytearray(W * H * 3)
+            rgb[0::3], rgb[1::3], rgb[2::3] = canvas.buf[2::4], canvas.buf[1::4], canvas.buf[0::4]
+            f.write(rgb)
+        return
+    run()
+
+
+if __name__ == '__main__':
+    main(sys.argv[1:])

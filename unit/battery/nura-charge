@@ -1,0 +1,263 @@
+#!/usr/bin/python3
+"""Charge status and "charge to 100 % once" for the LG G8x.
+
+  nura-charge daemon   system service: publishes /run/nura-charge/state.json and
+                       takes "full" / "limit" on /run/nura-charge/ctl
+  nura-charge notify   user service: the notification with its button
+  nura-charge full|limit
+
+A full-charge session lifts the charge limit and raises the charge voltage to
+the battery's design maximum (CHARGE_VOLTAGE_MV below it would stop short of
+full). The charger ends the charge itself and the phone then runs from the
+cable. The session ends when the cable is removed, on "limit", on a reboot or
+when this service stops; the values in /etc/nura/tweaks.conf then apply again.
+"""
+import json
+import os
+import signal
+import socket
+import subprocess
+import sys
+
+BAT = '/sys/class/power_supply/qcom-battery'
+CHG = '/sys/class/power_supply/pm8150b-charger'
+FLOAT = '/sys/module/qcom_smbx/parameters/float_mv'
+PARTNER = '/sys/class/typec/port0-partner'   # present for any dock or charger
+RUN = '/run/nura-charge'
+STATE = RUN + '/state.json'
+CTL = RUN + '/ctl'
+POLL = 3
+UNPLUG_POLLS = 3
+
+
+def read(path, default=''):
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:
+        return default
+
+
+def write(path, value):
+    try:
+        with open(path, 'w') as f:
+            f.write(str(value))
+    except OSError as e:
+        print('nura-charge: write %s: %s' % (path, e), flush=True)
+
+
+CONF = '/etc/nura/tweaks.conf'
+_config = (None, None)
+
+
+def config():
+    """The effective LG G8x Tweaks settings, re-read when the file changes."""
+    global _config
+    try:
+        stamp = os.stat(CONF).st_mtime_ns
+    except OSError:
+        stamp = 0
+    if stamp != _config[0]:
+        out = subprocess.run(['/usr/libexec/nura-tweaks-helper', 'get'],
+                             capture_output=True, text=True, check=True).stdout
+        _config = (stamp, dict(l.split('=', 1) for l in out.split()))
+    return _config[1]
+
+
+def thresholds(start, end):
+    if (read(BAT + '/charge_control_start_threshold'),
+            read(BAT + '/charge_control_end_threshold')) != (str(start), str(end)):
+        write(BAT + '/charge_control_start_threshold', 0)
+        write(BAT + '/charge_control_end_threshold', end)
+        write(BAT + '/charge_control_start_threshold', start)
+
+
+def kernel_ok():
+    """Kernels without constant_charge_voltage programmed the PM8150B in the
+    wrong scale: there, raising the voltage would exceed the battery rating."""
+    return os.path.exists(CHG + '/constant_charge_voltage')
+
+
+def full_values():
+    # re-asserted every poll: UPower or LG G8x Tweaks may write the limit back
+    thresholds(99, 100)
+    if read(FLOAT) != '0':
+        write(FLOAT, 0)               # 0: battery design maximum
+
+
+def configured_values(cfg):
+    if cfg.get('CHARGE_LIMIT') == '1':
+        thresholds(int(cfg['CHARGE_LIMIT_START']), int(cfg['CHARGE_LIMIT_END']))
+    else:
+        thresholds(95, 100)
+    write(FLOAT, cfg['CHARGE_VOLTAGE_MV'])
+
+
+def behaviour():
+    text = read(CHG + '/charge_behaviour')
+    return text[text.find('[') + 1:text.find(']')] if '[' in text else ''
+
+
+def daemon():
+    os.makedirs(RUN, mode=0o755, exist_ok=True)
+    if os.path.exists(CTL):
+        os.remove(CTL)
+    srv = socket.socket(socket.AF_UNIX)
+    srv.bind(CTL)
+    # only root and the phone's user (group plugdev) may change charging
+    import grp
+    os.chown(CTL, 0, grp.getgrnam('plugdev').gr_gid)
+    os.chmod(CTL, 0o660)
+    srv.listen(4)
+    srv.settimeout(POLL)
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    full, gone, last = False, 0, None
+    try:
+        while True:
+            cmd = ''
+            try:
+                conn, _ = srv.accept()
+                with conn:
+                    conn.settimeout(2)
+                    cmd = conn.recv(16).decode(errors='replace').strip()
+            except OSError:
+                pass
+            cfg = config()
+            plugged = os.path.exists(PARTNER)
+            if (cmd == 'full' and plugged and kernel_ok()
+                    and cfg.get('CHARGE_LIMIT') == '1'):
+                full, gone = True, 0
+                print('nura-charge: charging to 100 % for this session', flush=True)
+            elif cmd == 'limit' and full:
+                full = False
+                configured_values(cfg)
+                print('nura-charge: charge limit restored', flush=True)
+            if full:
+                gone = 0 if plugged else gone + 1
+                if gone >= UNPLUG_POLLS:
+                    full = False
+                    configured_values(cfg)
+                    print('nura-charge: unplugged, charge limit restored', flush=True)
+                else:
+                    full_values()
+            state = {
+                'plugged': plugged,
+                'capacity': int(read(BAT + '/capacity', '0')),
+                'status': read(BAT + '/status'),
+                'behaviour': behaviour(),
+                'mode': 'full' if full else
+                        'limit' if cfg.get('CHARGE_LIMIT') == '1' else 'off',
+                'start': int(cfg.get('CHARGE_LIMIT_START', 0)),
+                'end': int(cfg.get('CHARGE_LIMIT_END', 100)),
+                'can_full': kernel_ok(),
+            }
+            if state != last:
+                with open(STATE + '.new', 'w') as f:
+                    json.dump(state, f)
+                os.chmod(STATE + '.new', 0o644)
+                os.replace(STATE + '.new', STATE)
+                last = state
+    finally:
+        if full:
+            configured_values(config())
+
+
+def send(cmd):
+    with socket.socket(socket.AF_UNIX) as s:
+        s.connect(CTL)
+        s.sendall(cmd.encode())
+
+
+def text(s):
+    """(title, body, (action, label)) or None for no notification."""
+    if not s.get('plugged') or s.get('mode') not in ('limit', 'full'):
+        return None
+    cap, end = s['capacity'], s['end']
+    if s['mode'] == 'full':
+        if s['status'] == 'Charging':
+            title = 'Charging to 100 %'
+        elif cap >= 99 or s['status'] == 'Full':
+            title = 'Charged to full, running from the cable'
+        else:
+            title = 'Full charge on, not charging right now'
+        body = ('Battery %d %%. Your %d-%d %% limit returns when you unplug.'
+                % (cap, s['start'], end))
+        return title, body, ('limit', 'Return to %d %% limit' % end)
+    if s['behaviour'] == 'force-discharge':
+        title = 'Using the battery down to %d %%' % end
+    elif s['status'] == 'Charging':
+        title = 'Charging to %d %%' % end
+    else:
+        title = 'Charge on hold'
+    body = ('Battery %d %%. Limit: charging starts at %d %% or below and stops '
+            'at %d %%.' % (cap, s['start'], end))
+    return title, body, (('full', 'Charge to 100 % once')
+                         if s.get('can_full') else None)
+
+
+def notify():
+    from gi.repository import Gio, GLib
+    name, path = 'org.freedesktop.Notifications', '/org/freedesktop/Notifications'
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+    nid, shown, dismissed = 0, None, None
+
+    def call(method, args):
+        return bus.call_sync(name, path, name, method, args, None,
+                             Gio.DBusCallFlags.NONE, 5000, None)
+
+    def update():
+        nonlocal nid, shown, dismissed
+        try:
+            state = json.loads(read(STATE) or '{}')
+        except ValueError:
+            return True
+        want = text(state)
+        try:
+            if want is None:
+                if nid:
+                    call('CloseNotification', GLib.Variant('(u)', (nid,)))
+                nid, shown, dismissed = 0, None, None
+            elif want != shown and want[0] != dismissed:
+                # a swiped-away notification stays away until the phase changes
+                hints = {'urgency': GLib.Variant('y', 0),
+                         'resident': GLib.Variant('b', True)}
+                nid = call('Notify', GLib.Variant('(susssasa{sv}i)', (
+                    'Battery', nid, 'battery-good-charging-symbolic', want[0],
+                    want[1], list(want[2] or ()), hints, 0))).unpack()[0]
+                shown, dismissed = want, None
+        except GLib.Error as e:
+            print('nura-charge: notification:', e.message, flush=True)
+        return True
+
+    def signal_in(_c, _s, _p, _i, member, params):
+        nonlocal nid, shown, dismissed
+        values = params.unpack()
+        if values[0] != nid or not nid:
+            return
+        if member == 'ActionInvoked' and values[1] in ('full', 'limit'):
+            try:
+                send(values[1])
+            except OSError as e:
+                print('nura-charge: %s: %s' % (values[1], e), flush=True)
+        elif member == 'NotificationClosed':
+            if values[1] == 2 and shown:
+                dismissed = shown[0]
+            nid, shown = 0, None
+
+    bus.signal_subscribe(name, name, None, path, None,
+                         Gio.DBusSignalFlags.NONE, signal_in)
+    GLib.timeout_add_seconds(POLL, update)
+    update()
+    GLib.MainLoop().run()
+
+
+if __name__ == '__main__':
+    what = sys.argv[1] if len(sys.argv) > 1 else ''
+    if what == 'daemon':
+        daemon()
+    elif what == 'notify':
+        notify()
+    elif what in ('full', 'limit'):
+        send(what)
+    else:
+        sys.exit(__doc__)

@@ -1,0 +1,73 @@
+#!/bin/sh
+# Turn Wi-Fi calling on or off for the logged-in user: nura-vowifi-setup enable|disable
+# Calls itself is not modified: it gets a SIP account that points at the local bridge.
+acct=$HOME/.config/calls/sip-account.cfg
+cfg=$HOME/.config/g8x-vowifi
+ext=g8x-vowifi@nura
+calls_unit='app-org.gnome.Calls\x2ddaemon@autostart.service'
+
+ours() { grep -qx 'Id=g8x-vowifi' "$acct" 2>/dev/null; }
+
+extension() { # on|off: edit GNOME Shell's list (a new extension loads at the next login)
+	python3 - "$1" "$ext" <<'PY'
+import sys
+from gi.repository import Gio
+s = Gio.Settings.new('org.gnome.shell')
+cur = list(s.get_strv('enabled-extensions'))
+new = [e for e in cur if e != sys.argv[2]] + ([sys.argv[2]] if sys.argv[1] == 'on' else [])
+if sorted(new) != sorted(cur):
+    s.set_strv('enabled-extensions', new)
+    Gio.Settings.sync()
+PY
+}
+
+case $1 in
+enable)
+	if [ -e "$acct" ] && ! ours; then
+		echo "Calls already has another SIP account; Wi-Fi calling would replace it" >&2; exit 1
+	fi
+	new=
+	umask 077
+	mkdir -p "$cfg" "$HOME/.config/calls"
+	[ -s "$cfg/password" ] || head -c 24 /dev/urandom | base64 | tr -d '\n' > "$cfg/password"
+	if ! ours; then
+		new=1
+		cat > "$acct" <<CFG
+[sip-00]
+Id=g8x-vowifi
+Host=127.0.0.1
+User=g8x
+DisplayName=Wi-Fi Calling
+Protocol=UDP
+Port=5060
+LocalPort=0
+AutoConnect=true
+DirectMode=false
+CanTel=true
+MediaEncryption=0
+CFG
+		# Calls then shows a line menu in the dial pad instead of always using the first line
+		gsettings get org.gnome.Calls auto-use-default-origins > "$cfg/previous-auto-origin"
+		gsettings set org.gnome.Calls auto-use-default-origins false
+	fi
+	extension on
+	systemctl --user is-active -q nura-vowifi.service || new=1
+	systemctl --user enable --now nura-vowifi.service nura-vowifi-sleep.service
+	if [ -n "$new" ]; then systemctl --user restart "$calls_unit"; fi
+	;;
+disable)
+	[ -d "$cfg" ] || exit 0   # never enabled: touch nothing
+	systemctl --user disable --now nura-vowifi.service nura-vowifi-sleep.service
+	if ours; then rm "$acct"; fi
+	secret-tool clear server 127.0.0.1 username g8x protocol sip
+	if [ "$(cat "$cfg/previous-auto-origin" 2>/dev/null)" = true ]; then
+		gsettings set org.gnome.Calls auto-use-default-origins true
+	fi
+	extension off
+	rm -rf "$cfg"
+	systemctl --user restart "$calls_unit"
+	;;
+*)
+	echo "usage: nura-vowifi-setup enable|disable" >&2; exit 2
+	;;
+esac

@@ -35,11 +35,11 @@ SCHEMA = {   # key: (min, max)
     'WAKE_KEYS': BOOL, 'TOUCH_GUARD': BOOL, 'POCKET_GUARD': BOOL,
     'DOCK_AUTO': BOOL, 'DOCK_PANEL_OFF': BOOL, 'DOCK_POWER_KEY_OFF': BOOL,
     'DOCK_STUCK_WARN': BOOL, 'MONITOR_COLOR_PROFILE': BOOL, 'DOCK_4K60': BOOL,
-    'CHARGE_LIMIT': BOOL,
+    'CHARGE_LIMIT': BOOL, 'OFF_CHARGE_SCREEN': BOOL,
     'CHARGE_LIMIT_START': (20, 95), 'CHARGE_LIMIT_END': (25, 100),
     'CHARGE_HOLD': BOOL, 'CHARGE_CURRENT_MA': (100, 3000),
     'CHARGE_VOLTAGE_MV': (3900, 4400),
-    'GYRO': BOOL, 'SENSOR_CHECK': BOOL,
+    'GYRO': BOOL, 'SENSOR_CHECK': BOOL, 'VOWIFI': BOOL, 'GPS_ASSIST': BOOL,
     'AUTO_SUSPEND_MIN': (0, 240), 'WIFI_STABLE_MAC': BOOL,
     'STANDBY_DELAY_S': (0, 3600), 'STANDBY_WAKE_GRACE_S': (5, 600), 'WIFI_STANDBY': (0, 3), 'STANDBY_WINDOW_MIN': (0, 240), 'STANDBY_WINDOW_S': (5, 600),
 }
@@ -189,6 +189,10 @@ def apply(cfg, changed=None):
         unit('nura-touch-guard.service', b('TOUCH_GUARD') or b('POCKET_GUARD'))
     if want('GYRO') and changed is not None:
         unit('nura-gyro.service', b('GYRO'))
+    if want('GPS_ASSIST'):   # also at boot and after an upgrade
+        unit('nura-gps-assist.timer', b('GPS_ASSIST'))
+        if b('GPS_ASSIST') and changed is not None:
+            subprocess.run(['systemctl', '--no-block', 'start', 'nura-gps-assist.service'])
     if want('SENSOR_CHECK') and changed is not None:
         unit('nura-sensor-check.service', b('SENSOR_CHECK'))
     if want('DOCK_4K60') and os.path.exists(DP_ONLY):

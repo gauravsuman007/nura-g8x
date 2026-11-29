@@ -332,9 +332,97 @@ def charger():
     assert_(os.path.isdir(c), "pm8150b charger missing")
     online = rd(c + "/online", "?")
     usb = os.path.exists("/sys/kernel/config/usb_gadget/g1/UDC") and rd("/sys/kernel/config/usb_gadget/g1/UDC", "")
-    if usb and online != "1":
+    if usb and online != "1" and "[force-discharge]" not in rd(c + "/charge_behaviour", ""):
         raise Warn("USB gadget bound but charger reports offline")
     return f"charger online={online}"
+
+
+@test("power")
+def charge_level():
+    b, c = "/sys/class/power_supply/qcom-battery", "/sys/class/power_supply/pm8150b-charger"
+    end = int(rd(b + "/charge_control_end_threshold", "100"))
+    cap = int(rd(b + "/capacity"))
+    if end >= 100:
+        raise Skip("no charge limit set")
+    if end == 100 or '"mode": "full"' in rd("/run/nura-charge/state.json", ""):
+        raise Skip("one-time full charge is on")
+    if cap <= end + 1:
+        return f"{cap}% is within the {end}% limit"
+    if rd(c + "/online", "0") != "1" and "[force-discharge]" not in rd(c + "/charge_behaviour", ""):
+        return f"{cap}% above the {end}% limit; on battery"
+    # above the limit with a charger: the only acceptable state is draining back to it
+    behaviour = rd(c + "/charge_behaviour", "none")
+    assert_("[force-discharge]" in behaviour,
+            f"battery {cap}% above the {end}% limit and not discharging ({rd(b + '/status')}, "
+            f"charge_behaviour {behaviour})")
+    raise Warn(f"battery {cap}% above the {end}% limit, discharging to it")
+
+
+@test("power")
+def offcharge_setup():
+    gen = "/usr/lib/systemd/system-generators/nura-offcharge-generator"
+    if not os.path.exists(gen):
+        raise Skip("tweaks without the charging screen")
+    assert_(os.access(gen, os.X_OK) and os.access("/usr/libexec/nura-offcharge", os.X_OK),
+            "generator or program not executable")
+    pic = "/run/hwtest-offcharge.ppm"
+    try:
+        sh(f"/usr/libexec/nura-offcharge --render {pic} 55 Charging", check=True)
+        assert_(os.path.getsize(pic) > 1080 * 2340 * 3, "charging screen did not render")
+    finally:
+        sh(f"rm -f {pic}")
+    names = [rd(d + "/device/name", "") for d in glob.glob("/sys/class/input/event*")]
+    missing = [n for n in ("gpio-keys", "pm8941_resin") if n not in names]
+    assert_(not missing, f"side key devices missing: {missing}")
+    assert_("nura-offcharge" not in sh("systemctl get-default"), "default target is the charging screen")
+    return "charging screen renders, side keys present, normal boot unaffected"
+
+
+@test("power")
+def charge_voltage():
+    c = "/sys/class/power_supply/pm8150b-charger"
+    got = rd(c + "/constant_charge_voltage", "")
+    assert_(got, "kernel does not report the charge voltage: it uses the wrong PM8150B scale "
+            "and can charge above the battery rating (needs kernel patch 0043)")
+    top = int(rd("/sys/class/power_supply/qcom-battery/voltage_max_design", "4400000"))
+    want = int(rd("/sys/module/qcom_smbx/parameters/float_mv", "0")) * 1000 or top
+    assert_(int(got) <= top, f"charge voltage {int(got) / 1e6:.2f} V above the battery's {top / 1e6:.2f} V")
+    assert_(abs(int(got) - min(want, top)) <= 10000,
+            f"charge voltage {int(got) / 1e6:.2f} V, asked for {want / 1e6:.2f} V")
+    return f"charge voltage {int(got) / 1e6:.2f} V (battery maximum {top / 1e6:.2f} V)"
+
+
+@test("power")
+def charge_session():
+    run, b = "/run/nura-charge/state.json", "/sys/class/power_supply/qcom-battery"
+    if not os.path.exists("/usr/libexec/nura-charge"):
+        raise Skip("tweaks without nura-charge")
+    assert_(svc_active("nura-charge"), "nura-charge not active")
+    st = json.loads(rd(run, "{}"))
+    if st.get("mode") != "limit" or not st.get("plugged"):
+        raise Skip(f"needs a charger and the limit on (mode {st.get('mode')}, plugged {st.get('plugged')})")
+    vals = lambda: (rd(b + "/charge_control_end_threshold"), rd("/sys/module/qcom_smbx/parameters/float_mv"))
+    before = vals()
+
+    def wait(cond, secs=20):
+        for _ in range(secs):
+            if cond():
+                return True
+            time.sleep(1)
+        return False
+    try:
+        sh("/usr/libexec/nura-charge full")
+        on = wait(lambda: vals() == ("100", "0") and json.loads(rd(run, "{}")).get("mode") == "full")
+        charging = int(rd(b + "/capacity")) >= 98 or wait(lambda: rd(b + "/status") == "Charging")
+    finally:
+        sh("/usr/libexec/nura-charge limit")
+    assert_(on, f"full charge did not apply (end, float_mv = {vals()})")
+    assert_(charging, f"full charge on but {rd(b + '/status')}")
+    assert_(wait(lambda: vals() == before), f"limit not restored: {vals()}, before {before}")
+    if int(rd(b + "/capacity")) >= int(before[0]):   # the status follows a moment later
+        assert_(wait(lambda: rd(b + "/status") != "Charging"),
+                f"limit restored but still charging above {before[0]}%")
+    return f"full charge lifts the limit and charges; limit {before[0]}% / {before[1]} mV restored"
 
 
 @test("power")
@@ -345,7 +433,8 @@ def charge_limit():
     prop = sh("busctl get-property org.freedesktop.UPower /org/freedesktop/UPower/devices/battery_qcom_battery "
               "org.freedesktop.UPower.Device ChargeThresholdSupported 2>&1")
     assert_(prop.endswith("true"), f"UPower does not offer the charge limit ({prop}); check the CHARGE_LIMIT udev rule")
-    if rd(c + "/online", "0") != "1":
+    draining = lambda: "[force-discharge]" in rd(c + "/charge_behaviour", "")
+    if rd(c + "/online", "0") != "1" and not draining():
         return "thresholds present, UPower supports them; no charger, enforcement not tested"
     old = rd(st), rd(en)
     cap = int(rd(b + "/capacity"))
@@ -363,21 +452,28 @@ def charge_limit():
             time.sleep(1)
         return False
     try:
-        if cap < 95:       # limit above the battery: must charge
-            open(en, "w").write("100"); open(st, "w").write(str(min(cap + 3, 95)))
+        # Charging is only tried below the user's limit, so the test never adds charge above it.
+        # start = end = the user's limit: below it, the charger must charge.
+        if cap < int(old[1]) - 1:
+            open(st, "w").write("0"); open(en, "w").write(old[1]); open(st, "w").write(str(cap + 1))
             charged = settle("Charging")
         else:
             charged = None
-        if cap > 3:        # limit below the battery: must stop (hold: "Not charging")
-            open(st, "w").write(str(cap - 3)); open(en, "w").write(str(cap - 2))
+        held = drained = None
+        if cap > 5:
+            # battery just at the limit: must stop and hold
+            open(st, "w").write("0"); open(en, "w").write(str(cap)); open(st, "w").write(str(cap - 2))
             held = settle("Not charging") or stat() == "Discharging"
-        else:
-            held = None
+            # limit well below the battery: must run from the battery
+            open(st, "w").write("0"); open(en, "w").write(str(cap - 3)); open(st, "w").write(str(cap - 4))
+            drained = settle("Discharging") and draining()
     finally:
         open(st, "w").write("0"); open(en, "w").write(old[1]); open(st, "w").write(old[0])
-    assert_(charged is not False, f"raising the limit above {cap}% did not start charging ({stat()})")
-    assert_(held is not False, f"lowering the limit below {cap}% did not stop charging ({stat()})")
-    return f"limit {old[0]}-{old[1]}% at {cap}%: charging starts above it and stops below it"
+    assert_(charged is not False, f"battery below the limit did not start charging ({stat()})")
+    assert_(held is not False, f"a limit at {cap}% did not stop charging ({stat()})")
+    assert_(drained is not False, f"a limit below {cap}% did not discharge the battery ({stat()})")
+    tried = [n for n, v in (("charges", charged), ("holds", held), ("drains", drained)) if v]
+    return f"limit {old[0]}-{old[1]}% at {cap}%: {', '.join(tried)}"
 
 
 @test("power")
@@ -1114,7 +1210,22 @@ def _fp_present():
         raise Skip("no /dev/egista (egista.ko not loaded on this kernel)")
 
 
+def _fp_waiting_for_finger():
+    """The daemon's last request (lock screen, password dialog) still waits for a finger."""
+    last = sh("journalctl -b -u egistad --no-pager -o cat | grep -E ' (<-|->|wanted for) ' | tail -1")
+    return last.endswith("-> TOUCH")
+
+
 def _fp_cmd(line, timeout=10):
+    try:
+        return _fp_request(line, timeout)
+    except (TimeoutError, BlockingIOError):
+        if _fp_waiting_for_finger():
+            raise Skip("reader busy: the lock screen or a password dialog is waiting for a finger")
+        raise
+
+
+def _fp_request(line, timeout):
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     s.settimeout(timeout)
     try:

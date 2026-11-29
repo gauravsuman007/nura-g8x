@@ -1,0 +1,10 @@
+[Unit]
+Description=Wi-Fi calling: sign out before sleep
+PartOf=nura-vowifi.service
+
+[Service]
+ExecStart=/usr/libexec/nura-vowifi-sleep
+Restart=on-failure
+
+[Install]
+WantedBy=nura-vowifi.service

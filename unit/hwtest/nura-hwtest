@@ -1,0 +1,94 @@
+#!/usr/bin/python3
+"""Run the LG G8x hardware tests on the phone and print the results with
+personal details removed. LG G8x Tweaks runs this through pkexec and saves the
+output as the user; from a terminal: sudo nura-hwtest
+
+The suspend tests are left out (suspend can still reset the phone). Takes no
+options other than --quick: it runs as root, so nothing else is passed on.
+"""
+import json
+import re
+import subprocess
+import sys
+import threading
+
+SUITE = '/usr/share/nura-g8x-tweaks/hwtest.py'
+GROUPS = ('boot,cpu,storage,power,dsp,display,gpu,input,audio,network,modem,'
+          'sensors,nfc,usb,camera,desktop,fingerprint,dock,system')
+LIMIT_S = 900
+
+PATTERNS = [
+    (r'(?i)\b(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}\b', '<mac>'),
+    (r'(?i)\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b', '<address>'),
+    (r'(?i)urn:gsma:imei:[0-9-]+', '<imei>'),
+    (r'\b\d{8}-\d{6}-\d\b', '<imei>'),
+    (r'(?<![\w.])\+\d[\d ]{6,}\d\b', '<number>'),
+    (r'(?<![\w.-])\d{14,22}(?![\w.-])', '<id>'),
+    (r'\b(?:\d{1,3}\.){3}\d{1,3}\b', '<ip>'),
+    (r'(?i)(?<![\w:])(?:[0-9a-f]{1,4}:){4,7}[0-9a-f]{1,4}\b', '<ip6>'),
+    (r'(?i)(?<![\w:])(?:[0-9a-f]{1,4}:){1,6}:(?:[0-9a-f]{1,4})(?::[0-9a-f]{1,4})*', '<ip6>'),
+    (r'(?<![\d.])-?\d{1,3}\.\d{5,}\s*,\s*-?\d{1,3}\.\d{5,}', '<position>'),
+    (r'(?i)\b(SSID|serial(?:no)?)([=: ]+)\S+', r'\1\2<hidden>'),
+]
+
+
+def private_words():
+    """Names that only this phone knows: saved networks and the joined one."""
+    words = set()
+    for cmd in (['nmcli', '-t', '-f', 'NAME', 'connection', 'show'],
+                ['iw', 'dev', 'wlan0', 'link']):
+        try:
+            out = subprocess.run(cmd, capture_output=True, text=True, timeout=15).stdout
+        except (OSError, subprocess.SubprocessError):
+            continue
+        for line in out.splitlines():
+            if cmd[0] == 'iw':
+                if line.strip().startswith('SSID: '):
+                    words.add(line.strip()[6:])
+            else:
+                words.add(line.strip())
+    return sorted((w for w in words if len(w) >= 3 and w not in ('lo', 'usb0')),
+                  key=len, reverse=True)
+
+
+def redact(text, words=()):
+    for w in words:
+        text = text.replace(w, '<network>')
+    for pattern, repl in PATTERNS:
+        text = re.sub(pattern, repl, text)
+    return text
+
+
+def clean(value, words):
+    if isinstance(value, str):
+        return redact(value, words)
+    if isinstance(value, dict):
+        return {k: clean(v, words) for k, v in value.items()}
+    if isinstance(value, list):
+        return [clean(v, words) for v in value]
+    return value
+
+
+def main(argv):
+    if any(a != '--quick' for a in argv):
+        sys.exit(__doc__)
+    words = private_words()
+    p = subprocess.Popen(['/usr/bin/python3', '-I', SUITE, '--only', GROUPS] + argv,
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                         text=True, errors='replace')
+    timer = threading.Timer(LIMIT_S, p.kill)
+    timer.start()
+    try:
+        for line in p.stdout:
+            try:
+                line = json.dumps(clean(json.loads(line), words))
+            except ValueError:
+                line = redact(line.rstrip('\n'), words)
+            print(line, flush=True)
+    finally:
+        timer.cancel()
+    return 0 if p.wait() >= 0 else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

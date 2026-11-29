@@ -4,10 +4,16 @@
 # tweaks/stage.sh packs unit/ and tweaks/ into nura-g8x-tweaks-files.tar.gz.
 pkgname=nura-g8x-tweaks
 pkgver=2026.11.12
-pkgrel=38
+pkgrel=47
 _hexver=0.5.0
 _sscver=0.4.4
 _fpver=1.94.9
+_imsver=0.1.4
+# private G8x builds of libqmi, ModemManager and q6voiced (versions as in Alpine's aports)
+_qmicommit=1cad48593c8335b9b18992f97bf5320b110a112a
+_mmcommit=2c0ecd73fc024f3f906a38b4490f31bee65b437e
+_q6ver=0.3.1
+_distfiles=https://distfiles.alpinelinux.org/distfiles/edge
 pkgdesc="LG G8x ThinQ tweaks: buttons, wake, pocket and dock modes, sensors, camera, settings app"
 url="https://github.com/gauravsuman007/nura-g8x"
 arch="aarch64"
@@ -26,7 +32,13 @@ depends="
 	qrtr-libs
 	libqmi
 	qmi-utils
-	modemmanager>=1.25.95_git20261005-r100
+	modemmanager
+	q6voiced
+	libmbim
+	libqrtr-glib
+	polkit-libs
+	alsa-lib
+	dbus-libs
 	rmtfs
 	protobuf-c
 	libgudev
@@ -38,8 +50,17 @@ depends="
 	fprintd-pam
 	libgusb
 	pixman
+	libsecret
 	"
 makedepends="
+	go
+	alsa-lib-dev
+	dbus-dev
+	elogind-dev
+	libmbim-dev
+	libqrtr-glib-dev
+	polkit-dev
+	python3
 	eudev-dev
 	glib-dev
 	libgudev-dev
@@ -60,7 +81,7 @@ makedepends="
 	"
 install="$pkgname.post-install $pkgname.post-upgrade $pkgname.pre-deinstall"
 triggers="$pkgname.trigger=/usr/share/gnome-shell"
-options="!check !tracedeps"
+options="!check !tracedeps net"
 source="
 	nura-g8x-tweaks-files.tar.gz
 	hexagonrpc-$_hexver.tar.gz::https://github.com/linux-msm/hexagonrpc/archive/refs/tags/v$_hexver.tar.gz
@@ -70,6 +91,16 @@ source="
 	libssc-0001-proximity-nonzero-is-near.diff
 	libfprint-$_fpver.tar.gz::https://gitlab.freedesktop.org/libfprint/libfprint/-/archive/v$_fpver/libfprint-v$_fpver.tar.gz
 	libfprint-0001-egis-et713.diff
+	ims-go-$_imsver.tar.gz::https://github.com/damonto/ims-go/archive/refs/tags/v$_imsver.tar.gz
+	libqmi-$_qmicommit.tar.gz::$_distfiles/libqmi-$_qmicommit.tar.gz
+	ModemManager-$_mmcommit.tar.gz::$_distfiles/ModemManager-$_mmcommit.tar.gz
+	q6voiced-$_q6ver.tar.gz::$_distfiles/q6voiced-$_q6ver.tar.gz
+	libqmi-0100-pdc-get-set-feature.diff
+	modemmanager-0100-qcom-soc-prepare-sim.diff
+	modemmanager-0101-qmi-time-supported-without-network-time.diff
+	modemmanager-0102-qcom-soc-enable-packet-service-domain.diff
+	modemmanager-0103-qmi-loc-early-indication.diff
+	q6voiced-0100-start-capture.diff
 	"
 builddir="$srcdir"
 _prefix=/usr/lib/nura-g8x
@@ -83,6 +114,12 @@ prepare() {
 	patch -p1 < "$srcdir"/libssc-0001-proximity-nonzero-is-near.diff
 	cd "$srcdir"/libfprint-v$_fpver
 	patch -p1 < "$srcdir"/libfprint-0001-egis-et713.diff
+	cd "$srcdir"/libqmi-$_qmicommit
+	patch -p1 < "$srcdir"/libqmi-0100-pdc-get-set-feature.diff
+	cd "$srcdir"/ModemManager-$_mmcommit
+	for p in "$srcdir"/modemmanager-01*.diff; do patch -p1 < "$p"; done
+	cd "$srcdir"/q6voiced-$_q6ver
+	patch -p1 < "$srcdir"/q6voiced-0100-start-capture.diff
 }
 
 build() {
@@ -99,9 +136,38 @@ build() {
 		-Dintrospection=false -Ddoc=false -Dgtk-examples=false -Dinstalled-tests=false \
 		-Dudev_rules=disabled -Dudev_hwdb=disabled output
 	meson compile -C output
+	# modem: private libqmi, then ModemManager against it. The system packages stay as they are.
+	cd "$srcdir"/libqmi-$_qmicommit
+	meson setup --prefix=$_prefix --libdir=lib --libexecdir=libexec --sysconfdir=/etc --localstatedir=/var --sharedstatedir=/var/lib --datadir=/usr/share \
+		--buildtype=release -Dc_link_args=-Wl,-rpath,$_prefix/lib -Dintrospection=false -Dman=false \
+		-Dgtk_doc=false -Dbash_completion=false -Dudev=false output
+	meson compile -C output
+	# ModemManager builds against that libqmi, installed in a staging directory whose
+	# pkg-config files point there (the linked rpath stays $_prefix/lib)
+	DESTDIR="$srcdir"/modem meson install --no-rebuild -C output
+	sed -i "s|^prefix=.*|prefix=$srcdir/modem$_prefix|" "$srcdir"/modem$_prefix/lib/pkgconfig/qmi-glib.pc
+	cd "$srcdir"/ModemManager-$_mmcommit
+	PKG_CONFIG_PATH="$srcdir"/modem$_prefix/lib/pkgconfig \
+	meson setup --prefix=$_prefix --libdir=lib --libexecdir=libexec --sysconfdir=/etc --localstatedir=/var --sharedstatedir=/var/lib --datadir=/usr/share \
+		--buildtype=release -Dc_link_args=-Wl,-rpath,$_prefix/lib -Dbuiltin_plugins=true -Dpolkit=permissive \
+		-Dsystemd_journal=false -Dsystemd_suspend_resume=true -Dintrospection=false -Dvapi=false -Dman=false \
+		-Dgtk_doc=false -Dbash_completion=false -Dtests=false -Dexamples=false -Dudev=true -Dsystemdsystemunitdir=no output
+	meson compile -C output
+	cd "$srcdir"/q6voiced-$_q6ver
+	meson setup --prefix=$_prefix --buildtype=release output
+	meson compile -C output
+	# Wi-Fi calling bridge (unit/vowifi/bridge), built inside ims-go (GPL-3.0).
+	# Go fetches ims-go's modules, checked against its go.sum.
+	cd "$srcdir"/ims-go-$_imsver
+	mkdir -p g8x-vowifi
+	cp "$srcdir"/files/unit/vowifi/bridge/*.go g8x-vowifi/
+	export GOPATH="$srcdir"/gopath GOFLAGS=-modcacherw CGO_ENABLED=0
+	go test ./g8x-vowifi
+	go build -trimpath -ldflags="-s -w -I /lib/ld-musl-aarch64.so.1" -o "$srcdir"/g8x-vowifi.bin ./g8x-vowifi
 }
 
 package() {
+	local f="$srcdir"/files
 	DESTDIR="$srcdir"/stage meson install --no-rebuild -C "$srcdir"/hexagonrpc-$_hexver/output
 	DESTDIR="$srcdir"/stage meson install --no-rebuild -C "$srcdir"/libssc/output
 	DESTDIR="$srcdir"/stage meson install --no-rebuild -C "$srcdir"/libfprint-v$_fpver/output
@@ -115,7 +181,6 @@ package() {
 			"$pkgdir"$_prefix/lib/
 	}
 
-	local f="$srcdir"/files
 	# settings app, helper, defaults
 	install -Dm755 $f/tweaks/nura-tweaks "$pkgdir"/usr/bin/nura-tweaks
 	install -Dm755 $f/tweaks/nura-tweaks-helper "$pkgdir"/usr/libexec/nura-tweaks-helper
@@ -151,6 +216,18 @@ package() {
 	install -Dm644 $f/unit/dock/nura-dock.service -t "$pkgdir"/usr/lib/systemd/user/
 	install -Dm644 $f/unit/dock/72-nura-dock-backlight.rules -t "$pkgdir"/usr/lib/udev/rules.d/
 
+	# charging screen for a phone that is off (androidboot.mode=chargerlogo)
+	install -Dm755 $f/unit/offcharge/nura-offcharge -t "$pkgdir"/usr/libexec/
+	install -Dm755 $f/unit/offcharge/nura-offcharge-generator -t "$pkgdir"/usr/lib/systemd/system-generators/
+	install -Dm644 $f/unit/offcharge/nura-offcharge.target $f/unit/offcharge/nura-offcharge.service \
+		-t "$pkgdir"/usr/lib/systemd/system/
+	# on-phone hardware test (LG G8x Tweaks > Diagnostics)
+	install -Dm755 $f/unit/hwtest/nura-hwtest -t "$pkgdir"/usr/libexec/
+	install -Dm644 $f/tests/hwtest.py $f/tweaks/nura_hwtest_ui.py -t "$pkgdir"/usr/share/nura-g8x-tweaks/
+	# charge notification and one-time full charge
+	install -Dm755 $f/unit/battery/nura-charge -t "$pkgdir"/usr/libexec/
+	install -Dm644 $f/unit/battery/nura-charge.service -t "$pkgdir"/usr/lib/systemd/system/
+	install -Dm644 $f/unit/battery/nura-charge-notify.service -t "$pkgdir"/usr/lib/systemd/user/
 	# battery default (the helper writes /etc/udev/rules.d/ with your values)
 	install -Dm644 $f/unit/battery/61-nura-charge-limit.rules -t "$pkgdir"/usr/lib/udev/rules.d/
 
@@ -193,6 +270,39 @@ package() {
 	install -Dm755 $f/unit/modem/nura-cell-time -t "$pkgdir"/usr/libexec/
 	install -Dm644 $f/unit/modem/nura-cell-time.service $f/unit/modem/nura-cell-time.timer \
 		-t "$pkgdir"/usr/lib/systemd/system/
+	# private modem stack: only the programs and the libraries they load
+	DESTDIR="$srcdir"/modem meson install --no-rebuild -C "$srcdir"/ModemManager-$_mmcommit/output
+	mkdir -p "$pkgdir"$_prefix/lib "$pkgdir"$_prefix/libexec "$pkgdir"$_prefix/bin "$pkgdir"$_prefix/sbin
+	cp -a "$srcdir"/modem$_prefix/lib/libqmi-glib.so.* "$srcdir"/modem$_prefix/lib/libmm-glib.so.* "$pkgdir"$_prefix/lib/
+	install -m755 "$srcdir"/modem$_prefix/libexec/qmi-proxy "$pkgdir"$_prefix/libexec/
+	install -m755 "$srcdir"/modem$_prefix/bin/qmicli "$pkgdir"$_prefix/bin/
+	install -m755 "$srcdir"/modem$_prefix/sbin/ModemManager "$pkgdir"$_prefix/sbin/
+	install -m755 "$srcdir"/q6voiced-$_q6ver/output/q6voiced "$pkgdir"$_prefix/bin/
+	install -Dm644 $f/unit/modem/private/ModemManager.conf \
+		"$pkgdir"/usr/lib/systemd/system/ModemManager.service.d/zz-nura-private.conf
+	install -Dm644 $f/unit/modem/private/q6voiced.conf \
+		"$pkgdir"/usr/lib/systemd/system/q6voiced.service.d/50-nura-private.conf
+
+	# GPS: daily XTRA assistance data (GPS_ASSIST)
+	install -Dm755 $f/unit/modem/nura-gps-assist -t "$pkgdir"/usr/libexec/
+	install -Dm644 $f/unit/modem/nura-gps-assist.service $f/unit/modem/nura-gps-assist.timer \
+		-t "$pkgdir"/usr/lib/systemd/system/
+
+	# GNOME Calls daemon at login (unit/calls)
+	install -Dm644 $f/unit/calls/gnome-session-calls.conf \
+		"$pkgdir"/usr/lib/systemd/user/gnome-session.target.d/50-nura-calls.conf
+	install -Dm644 $f/unit/calls/calls-restart.conf \
+		"$pkgdir"/usr/lib/systemd/user/'app-org.gnome.Calls\x2ddaemon@autostart.service.d'/50-nura-restart.conf
+
+	# Wi-Fi calling for GNOME Calls (off unless VOWIFI=1; Calls itself is not modified)
+	install -Dm755 "$srcdir"/g8x-vowifi.bin "$pkgdir"/usr/libexec/g8x-vowifi
+	install -Dm755 $f/unit/vowifi/nura-vowifi $f/unit/vowifi/nura-vowifi-sleep -t "$pkgdir"/usr/libexec/
+	install -Dm755 $f/unit/vowifi/nura-vowifi-setup -t "$pkgdir"/usr/bin/
+	install -Dm644 $f/unit/vowifi/nura-vowifi.service $f/unit/vowifi/nura-vowifi-sleep.service \
+		-t "$pkgdir"/usr/lib/systemd/user/
+	install -Dm644 $f/unit/vowifi/ims.json $f/unit/vowifi/wfc.json -t "$pkgdir"/usr/share/nura-g8x-tweaks/vowifi/
+	install -Dm644 $f/unit/vowifi/g8x-vowifi@nura/* \
+		-t "$pkgdir"/usr/share/gnome-shell/extensions/g8x-vowifi@nura/
 	# fingerprint (ET713): egistad owns the trustlet, fprintd uses the private libfprint, lock-screen unlock
 	install -Dm644 $f/unit/fingerprint/egistad/*.py -t "$pkgdir"/usr/lib/egistad/
 	install -Dm644 $f/unit/fingerprint/egistad.service -t "$pkgdir"/usr/lib/systemd/system/
@@ -212,7 +322,7 @@ package() {
 	install -Dm644 $f/unit/fingerprint/gdm.d-90-g8x-fingerprint "$pkgdir"/etc/dconf/db/gdm.d/90-g8x-fingerprint
 }
 sha512sums="
-01f0d98812e95f3d77254011cd14cf94922ca9dd76c9129e856a12b4b994c48f593bdecc57ff22a4374b001495f779b8a48cbb1d3ad8beba7a495736ece1fc2a  nura-g8x-tweaks-files.tar.gz
+04910f27c95cd6a16dac31010106eadcb5af364fd86f11fadca93021e350cbaf91510a47307d2e78e2c182774e25e3dbe086e3df3a2aeff1392be6ebff9a67fe  nura-g8x-tweaks-files.tar.gz
 919146c9018e4b0cc271237c7200af0b7abcd4500227e0140e1e44fd2b412d29c1519ffe29ed06a5119b3a0218a3ef016af21a5be3c5898b0f0d35b44ac78b1b  hexagonrpc-0.5.0.tar.gz
 9240970f6a70f4900ef2d8fad337dac815ea2602b3b395943326fb086f59d24dcf59b76bdbc6014ebd3c450eaad5393465ca038c165845ffe99bf8e282a5c170  libssc-0.4.4.tar.gz
 385817bc2b8f4bfd2a06d67b63f420bb610092758f43391887eb8335c01d68aa1590301f8e060902c95ed20cd9075d6ef38ee71edac30f20008b44eddc3f51ce  hexagonrpc-0001-close-aliased-descriptor.diff
@@ -220,4 +330,14 @@ sha512sums="
 b711ff442b7cce48af4ffb7b265fdfdfdca32dda374a7ef0349ec86e26f019bd7f633774100a3c30b190ab22b1e5b9f1381b089935bd1ffb87716e64197e9fc5  libssc-0001-proximity-nonzero-is-near.diff
 f8debcc1277e6112ed450c04a40cf6113afd7b38377b3fd259bedb1f553b29db758f3519491940bf9cd4ade0f8e70b68040d5bef4c8dbf5f7c2afc1802086397  libfprint-1.94.9.tar.gz
 810679e56b1b228e6b92e038da06b05fed689e34b9f59db29b7b5e1fa2725e7f222b8cd7687ee29b749489bb030904d145b90de59e8e9efec91ea15143156f25  libfprint-0001-egis-et713.diff
+9016b7f64183ee4f9cba85663f5a86f6dccef5ca7325f71f78fd99dd15a5c3920b9636ea929bea45e29484f14cea3bdbce9bebdd01ab185ecf7cadadc2e8c63c  ims-go-0.1.4.tar.gz
+2ca6c039a07d42594ce6b1adfd5d5286f9b21e04081ba88a79c63fc6b9112ce66201a4003faea73c00c8ee2fc96de8f34b2c637c77602a7ce4c48bdf84773e8d  libqmi-1cad48593c8335b9b18992f97bf5320b110a112a.tar.gz
+46cda33561b3283d88170a5536d2fe0664a21847a1aa0f8a266a5cb9cadf29ebc911ab0ac697abafd034d8a0694a1a66b1c449ee1144e582935d4c719642bee8  ModemManager-2c0ecd73fc024f3f906a38b4490f31bee65b437e.tar.gz
+ab41adb9724747054b660794df7bcb73afb55f5ce086a5b3f9b1c8107048a7febb54a6e3415a47f01d2b715f9012a9508ca17a9f84b72061503d214b01b1bbb0  q6voiced-0.3.1.tar.gz
+b422d389a28deffbc26cd9799b59da1361d005b9b2363026edb2b39906c46b73fcd04e54cd902ee39e35652e89b0c3ef353c45c3502b99d368f35400e48c7823  libqmi-0100-pdc-get-set-feature.diff
+30e93b7adf015908042d5ff244436b12ef611692dddf2cc080887d72442712b3acf588c06206808fbd2f994630734cc1c521e8d6cd25be32ff41df6bde65eb77  modemmanager-0100-qcom-soc-prepare-sim.diff
+6ce1409cf92aedc0634e6fa74c00237df13613d53f158936f022f15098dbd00fd35f7a8bdf63d009ab80a1dbd5e684ed7819534dae63878a1e45545758c6a448  modemmanager-0101-qmi-time-supported-without-network-time.diff
+f2f11f4f8b386fc181df32dace2163843a459bc4e934ab966b0d94cf303dba1a0f4a2f95a16d0502c5b47ce3c8efffe3a940cd77b168a4671c00c3849797a4ad  modemmanager-0102-qcom-soc-enable-packet-service-domain.diff
+3374afcfbbb3cae32b4b9f73bca021649da18332c054cff9939c6d7fb0efbd549f5eb9b3b76969484dec3f0333d6dfd3c0f0c5a48846be3936f274dc5685a182  modemmanager-0103-qmi-loc-early-indication.diff
+84aaf591d3ec12f9f2f140e55afa168b68ddab17d6ead6c9fd05fe560690d4630e7f21980fbd2ab69bca1760631607e9b7720539a61238029c7ffc6278653359  q6voiced-0100-start-capture.diff
 "

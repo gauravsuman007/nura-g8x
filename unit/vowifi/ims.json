@@ -1,0 +1,9 @@
+[
+  {
+    "mcc": "262",
+    "mnc": "23",
+    "imsIPSecIntegrityAlgorithms": ["hmac-sha-1-96", "hmac-md5-96"],
+    "imsIPSecEncryptionAlgorithms": ["aes-cbc", "null"],
+    "imsIPSecModes": ["trans"]
+  }
+]

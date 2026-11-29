@@ -6,7 +6,7 @@
 _flavor="nura-lg-mh2lm"
 pkgname=linux-$_flavor
 pkgver=7.0.0
-pkgrel=17
+pkgrel=18
 pkgdesc="Mainline kernel for the LG G8x ThinQ (SM8150) with Nura G8x drivers"
 arch="aarch64"
 _carch="arm64"
@@ -77,6 +77,8 @@ source="
 	0039-ASoC-qdsp6-q6voice-common-share-the-voice-session-na.patch
 	0040-dt-bindings-sound-add-the-q6voice-DAI-ids.patch
 	0041-wifi-ath10k-snoc-bring-Wi-Fi-back-after-a-modem-rest.patch
+	0042-power-supply-qcom-discharge-a-battery-that-is-above-.patch
+	0043-power-supply-qcom_smbx-use-the-SMB5-voltage-and-curr.patch
 	config-$_flavor.$arch
 "
 builddir="$srcdir/linux-$_tag"
@@ -149,5 +151,7 @@ b3a31830f4e7300d193faffac28e1b9cc4ddb1e697661fe45aade5933e38c3871dbecdec44198cd9
 a6d1e94ae6a257277b4464b350f2c949c8f7ae59b598e79b7c2a26ae7a96d05da7723ceab1792043496daeb228c6fd1e6c7c5a062c651c3aacc8dd46562d5f2f  0039-ASoC-qdsp6-q6voice-common-share-the-voice-session-na.patch
 e74d8d531d007c826ca01f95b0dc1c3068ab30dbb261358978e9238a53789a6245408ec9b718e2e0014beeba2e3589eab7140287385daea062aa9221e841d061  0040-dt-bindings-sound-add-the-q6voice-DAI-ids.patch
 e30321a98e5fc8b749f6c625866aca9edee76dba8a19c5f15d874c46963aae5cb97deb0d61ba8b2987ae737371e3f0ccc06aedee284eaa5cf2a2da3aacb7e86a  0041-wifi-ath10k-snoc-bring-Wi-Fi-back-after-a-modem-rest.patch
+e64a9b4b8d40634b4ec291d6a343358f126faae21093dddaef9fcd43a523479b8640b95759b71a3b6708ea3526115e905fc5193614bfff9411d6edb3ea6c99e0  0042-power-supply-qcom-discharge-a-battery-that-is-above-.patch
+300d2cb97ce94f08314b1ac9ee216306defcb39ce7885e51cc95d2314c93539c5c32078680e6a87a57ab3d30cf2da98d9efc42cec90df8b0f9fe9f3813dcb416  0043-power-supply-qcom_smbx-use-the-SMB5-voltage-and-curr.patch
 1ddfcd947200ac0b571ae05b9fdd8433b5c3001a38ae6db292fbf343407de0a727dc6acdb249d9807df9f1d6389154ab416db93a82c262ec6b43b0453bcb2bcc  config-nura-lg-mh2lm.aarch64
 "

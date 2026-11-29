@@ -1,0 +1,13 @@
+[Unit]
+Description=LG G8x charging screen
+After=nura-tweaks-apply.service plymouth-quit.service systemd-udev-settle.service
+Wants=plymouth-quit.service systemd-udev-settle.service
+# whatever goes wrong, restart: that is a normal boot, so the phone never sticks here.
+# (No SuccessAction: a power-off stops this service cleanly and must stay a power-off.)
+FailureAction=reboot
+
+[Service]
+# the power key (from nura-keys) is ours here: logind must not power off or suspend on it
+ExecStart=/usr/bin/systemd-inhibit --mode=block --who=nura-offcharge --why="charging screen" \
+	--what=handle-power-key:handle-suspend-key:sleep:idle /usr/libexec/nura-offcharge
+Restart=no

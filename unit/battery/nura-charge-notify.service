@@ -1,0 +1,12 @@
+[Unit]
+Description=LG G8x charge notification
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/libexec/nura-charge notify
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target

@@ -6,7 +6,7 @@
 # G8x packages and leave the rest held back, and say so. Everything is logged to /var/log/nura-update.log.
 [ "$(id -u)" = 0 ] || exec sudo "$0" "$@"
 LOG=/var/log/nura-update.log
-OWN="linux-nura-lg-mh2lm device-lg-mh2lm nura-g8x-tweaks libqmi qmi-utils modemmanager libmm-glib"
+OWN="linux-nura-lg-mh2lm device-lg-mh2lm nura-g8x-tweaks gnome-control-center"
 echo "== package lists"; apk update || { echo "Cannot reach the package repositories. Check the network and try again."; exit 1; }
 if [ "${1:-}" = --check ]; then
 	apk version -l '<' || true
@@ -15,7 +15,7 @@ if [ "${1:-}" = --check ]; then
 fi
 
 # preflight
-bat=/sys/class/power_supply/battery
+bat=/sys/class/power_supply/qcom-battery
 if [ -r $bat/capacity ] && [ "$(cat $bat/status 2>/dev/null)" != Charging ] && [ "$(cat $bat/capacity)" -lt 30 ]; then
 	echo "Battery is at $(cat $bat/capacity)% and not charging. Plug in the charger and run nura-update again."; exit 1
 fi
@@ -25,6 +25,14 @@ if [ "$free" -lt 800 ]; then
 fi
 
 { date; echo "before:"; apk list -I 2>/dev/null | grep -E '^(linux-nura|device-lg-mh2lm|nura-g8x-tweaks|libcamera)-'; } >> $LOG 2>&1
+# A package installed from a downloaded file stays fixed to that exact build in
+# /etc/apk/world and would never update: follow the repository again.
+for p in $(sed -n 's/><.*//p' /etc/apk/world); do
+	case " $OWN gnome-control-center-lang libqmi qmi-utils modemmanager modemmanager-lang modemmanager-systemd modemmanager-udev libmm-glib q6voiced q6voiced-systemd " in
+	*" $p "*) echo "== $p was installed from a file: following the repository again"
+		apk add "$p" >> $LOG 2>&1 || echo "could not release $p (see $LOG)" ;;
+	esac
+done
 echo "== upgrade"
 if apk upgrade -a >/run/nura-update.out 2>&1; then
 	cat /run/nura-update.out; cat /run/nura-update.out >> $LOG

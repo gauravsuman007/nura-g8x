@@ -12,3 +12,6 @@ enable nura-boot-update.path
 # cellular: LG SIM handshake, clock from the network time
 enable nura-lge-modem.service
 enable nura-cell-time.timer
+# GPS assistance data, daily (GPS_ASSIST)
+enable nura-gps-assist.timer
+enable nura-charge.service

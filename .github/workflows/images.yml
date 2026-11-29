@@ -61,9 +61,9 @@ jobs:
           done
           python3 pmaports/patch-libcamera.py "$APORTS" pmaports
           grep -n "nura\|^pkgrel" "$APORTS/temp/libcamera/APKBUILD"
-          # cellular: Alpine's current libqmi and modemmanager aports plus the G8x patches
+          # GNOME Settings: Alpine's current aport plus the G8x patch
           git clone -q --depth 1 --filter=blob:none --sparse https://github.com/alpinelinux/aports.git ../aports
-          git -C ../aports sparse-checkout set community/libqmi community/modemmanager community/gnome-control-center community/q6voiced
+          git -C ../aports sparse-checkout set community/gnome-control-center
           python3 pmaports/patch-modem.py "$APORTS" ../aports pmaports
           git -C "$APORTS" -c user.email=ci@local -c user.name=ci add -A
           git -C "$APORTS" -c user.email=ci@local -c user.name=ci commit -qm "nura-g8x packages"
@@ -138,14 +138,8 @@ jobs:
         # dependencies before building anything
         run: $PMB -y build --arch aarch64 libcamera
 
-      - name: Build patched libqmi and ModemManager
-        # before the tweaks package, which pins exactly these builds. One at a time: given both,
-        # pmbootstrap may build modemmanager first, and it needs the patched libqmi.
-        run: |
-          $PMB -y build --arch aarch64 libqmi
-          $PMB -y build --arch aarch64 modemmanager
-          $PMB -y build --arch aarch64 gnome-control-center
-          $PMB -y build --arch aarch64 q6voiced
+      - name: Build patched GNOME Settings
+        run: $PMB -y build --arch aarch64 gnome-control-center
 
       - name: Build device and tweaks packages
         run: $PMB -y build --arch aarch64 device-lg-mh2lm nura-g8x-tweaks
@@ -165,7 +159,7 @@ jobs:
           mv dist-boot.img dist/nura-lg-mh2lm-boot.img
           xz -T0 -6 -c dist-userdata.img > dist/nura-lg-mh2lm-userdata.img.xz
           rm dist-userdata.img
-          sudo cp $WORK/packages/*/aarch64/{linux-nura-lg-mh2lm,device-lg-mh2lm,nura-g8x-tweaks,libqmi,qmi-utils,libqmi-glib,modemmanager,libmm-glib,gnome-control-center,q6voiced}*.apk dist/ 2>/dev/null || true
+          sudo cp $WORK/packages/*/aarch64/{linux-nura-lg-mh2lm,device-lg-mh2lm,nura-g8x-tweaks,gnome-control-center}*.apk dist/ 2>/dev/null || true
           sudo cp $WORK/config_abuild/*.rsa.pub dist/nura-ci.rsa.pub 2>/dev/null || true
           sudo chown -R "$(id -u):$(id -g)" dist; (cd dist && sha256sum * > SHA256SUMS)
           ls -l dist

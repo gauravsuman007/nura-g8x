@@ -1,0 +1,11 @@
+#!/bin/sh
+# Starts the Wi-Fi calling bridge with the phone's IMEI (never written to disk or the log).
+# Right after boot the modem takes a while to appear: wait for it (up to 2 minutes).
+i=0
+while [ $i -lt 60 ]; do
+	G8X_IMEI=$(mmcli -m any -K 2>/dev/null | awk -F': *' '/modem.3gpp.imei/{print $2}')
+	case $G8X_IMEI in [0-9]*) break ;; esac
+	i=$((i + 1)); sleep 2
+done
+export G8X_IMEI
+exec /usr/libexec/g8x-vowifi -password-file "$HOME/.config/g8x-vowifi/password"

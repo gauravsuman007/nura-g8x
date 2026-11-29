@@ -1,0 +1,11 @@
+[Unit]
+Description=LG G8x charge status and one-time full charge
+After=nura-tweaks-apply.service
+
+[Service]
+ExecStart=/usr/libexec/nura-charge daemon
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
