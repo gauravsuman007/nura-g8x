@@ -48,6 +48,7 @@ jobs:
       - name: Get pmbootstrap and pmaports
         run: |
           git clone -q --depth 1 --branch "$PMB_TAG" https://gitlab.postmarketos.org/postmarketOS/pmbootstrap.git ../pmbootstrap
+          patch -d ../pmbootstrap -p1 < pmaports/pmbootstrap-multiline-provides.patch
           git init -q ../pmaports
           git -C ../pmaports fetch -q --depth 1 https://gitlab.postmarketos.org/postmarketOS/pmaports.git "$PMAPORTS_REV"
           git -C ../pmaports checkout -q -b main FETCH_HEAD

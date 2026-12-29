@@ -1,0 +1,18 @@
+pmbootstrap c31b6ac7 (in 3.13.1), Achill Gilgenast: since apk 3.0.15, APKINDEX dependency lists can span lines.
+Drop this when PMB_TAG is 3.13.1 or later.
+
+diff --git a/pmb/core/apk_package.py b/pmb/core/apk_package.py
+index 30006c70..03598210 100644
+--- a/pmb/core/apk_package.py
++++ b/pmb/core/apk_package.py
+@@ -61,6 +61,10 @@ class ApkPackage:
+             if not key:
+                 continue
+             if key in ret:
++                # these keys might be split into multiple lines: https://gitlab.alpinelinux.org/alpine/apk-tools/-/commit/dbf92b84e95cdfb9f484fda3de6a232abe43265c
++                if key in ["provides", "depends"]:
++                    ret[key] += " " + line[2:]
++                    continue
+                 raise RuntimeError(f"Key {key} specified twice in block: {ret}")
+             if key in required_apkindex_keys:
+                 required_found += 1
