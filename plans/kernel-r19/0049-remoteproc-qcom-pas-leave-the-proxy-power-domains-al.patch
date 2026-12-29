@@ -1,0 +1,53 @@
+From c9f4d95dfa0490ee05d379a264fd416023e98c5a Mon Sep 17 00:00:00 2001
+From: Nura G8x <nura-g8x@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 19:17:12 +0000
+Subject: [PATCH] remoteproc: qcom: pas: leave the proxy power domains alone in
+ system sleep
+
+The proxy power domains (cx and mss for the SM8150 modem) are voted for
+only while the remote processor starts, and are off afterwards. genpd
+nevertheless powers on every domain that has devices attached in the noirq
+phase of system resume, and powers the unused ones off again when resume
+completes. rpmhpd turns that into two writes to the RPMh resource.
+
+For the modem's own supply (mss) this is fatal: on an LG G8x (SM8150) the
+modem firmware's watchdog fires 0.3 to 0.8 seconds after resume whenever
+LTE is active, mostly within the first ten suspend cycles. UFS or a CPU
+sometimes hang after it. With pm_test=platform and only one group of
+domains allowed to switch, mss alone reproduces the crash, while each of
+the other groups survived 20 cycles.
+
+Mark the attached domain devices as syscore devices, so that system sleep
+does not touch their domains. The votes taken while starting the remote
+processor work as before.
+
+Tested on an LG G8x: 20 cycles with pm_test=platform and 120 full suspend
+cycles without a modem crash.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ drivers/remoteproc/qcom_q6v5_pas.c | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/drivers/remoteproc/qcom_q6v5_pas.c b/drivers/remoteproc/qcom_q6v5_pas.c
+index 46204da..f81cbe4 100644
+--- a/drivers/remoteproc/qcom_q6v5_pas.c
++++ b/drivers/remoteproc/qcom_q6v5_pas.c
+@@ -595,6 +595,14 @@ static int qcom_pas_pds_attach(struct device *dev, struct device **devs, char **
+ 			ret = PTR_ERR(devs[i]) ? : -ENODATA;
+ 			goto unroll_attach;
+ 		}
++
++		/*
++		 * These domains are only voted for while the remote processor
++		 * starts.  Without this, genpd turns the unused ones on and off
++		 * again in every system resume.  Touching the modem's supply
++		 * (mss) while the modem is running crashes it.
++		 */
++		dev_pm_syscore_device(devs[i], true);
+ 	}
+ 
+ 	return num_pds;
+-- 
+2.49.1
+

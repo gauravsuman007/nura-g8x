@@ -1,0 +1,47 @@
+From ad0ffbea5f406adcf50b90ca1c9fe97c6718a166 Mon Sep 17 00:00:00 2001
+From: Nura G8x <nura-g8x@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 09:32:15 +0000
+Subject: [PATCH 44/47] net: ipa: v4.1: set the backward compatibility bits
+
+The v4.1 data left backward_compat at 0, so the driver cleared the BCR
+register. Qualcomm's driver writes 0x39 on IPA v4.0 and v4.1 (LG's SM8150
+kernel, IPA_BCR_REG_VAL_v4_0), and mainline sets the same four bits for
+v4.1 since commit 294cb48bac47. One of them controls the SUSPEND L2
+interrupt.
+---
+ drivers/net/ipa/data/ipa_data-v4.1.c | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/net/ipa/data/ipa_data-v4.1.c b/drivers/net/ipa/data/ipa_data-v4.1.c
+index 11fac85..9420d0d 100644
+--- a/drivers/net/ipa/data/ipa_data-v4.1.c
++++ b/drivers/net/ipa/data/ipa_data-v4.1.c
+@@ -3,11 +3,13 @@
+ /* Copyright (C) 2025 Andrew Gigena <mail@andrewgigena.dev> */
+ 
+ #include <linux/array_size.h>
++#include <linux/bits.h>
+ #include <linux/log2.h>
+ 
+ #include "../ipa_data.h"
+ #include "../ipa_endpoint.h"
+ #include "../ipa_mem.h"
++#include "../ipa_reg.h"
+ #include "../ipa_version.h"
+ 
+ /** enum ipa_resource_type - IPA resource types for an SoC having IPA v4.1 */
+@@ -471,7 +473,10 @@ static const struct ipa_power_data ipa_power_data = {
+ /* Configuration data for an SoC having IPA v4.1 */
+ const struct ipa_data ipa_data_v4_1 = {
+ 	.version		= IPA_VERSION_4_1,
+-	/* backward_compat value is 0 */
++	.backward_compat = BIT(BCR_CMDQ_L_LACK_ONE_ENTRY) |
++			   BIT(BCR_SUSPEND_L2_IRQ) |
++			   BIT(BCR_HOLB_DROP_L2_IRQ) |
++			   BIT(BCR_DUAL_TX),
+ 	.qsb_count		= ARRAY_SIZE(ipa_qsb_data),
+ 	.qsb_data		= ipa_qsb_data,
+ 	.modem_route_count	= 8,
+-- 
+2.49.1
+

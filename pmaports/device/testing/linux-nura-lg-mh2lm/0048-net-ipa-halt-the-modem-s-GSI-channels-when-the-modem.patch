@@ -1,0 +1,129 @@
+From fcfbf2c53668d8f6d2268e5c98841679bdc895b1 Mon Sep 17 00:00:00 2001
+From: Nura G8x <nura-g8x@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 14:05:48 +0000
+Subject: [PATCH 48/48] net: ipa: halt the modem's GSI channels when the modem
+ crashes (v4.1)
+
+After some modem crashes an immediate command issued by the AP never
+completed, and the modem recovery hung in gsi_trans_commit_wait() (seen
+in ipa_mem_zero_modem() and ipa_endpoint_modem_exception_reset_all()).
+A restarted modem also failed with "IPA Assert: ... Failed to initialize
+GSI channel".
+
+ipa_modem_crashed() lets the modem's TX endpoints run again, stops the
+AP's receive endpoint, and then issues commands that wait for the
+pipeline to drain. Packets that still come from the modem's channels
+have nowhere to go and block it.
+
+Qualcomm's driver halts the modem's GSI channels at this point for IPA
+v4.0 and later (ipa3_q6_post_shutdown_cleanup() in LG's SM8150 kernel).
+Do the same for v4.1, the only version tested.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ drivers/net/ipa/gsi.c          | 10 ++++++++++
+ drivers/net/ipa/gsi.h          |  7 +++++++
+ drivers/net/ipa/ipa_endpoint.c | 18 ++++++++++++++++++
+ drivers/net/ipa/ipa_endpoint.h |  2 ++
+ drivers/net/ipa/ipa_modem.c    |  4 ++++
+ 5 files changed, 41 insertions(+)
+
+diff --git a/drivers/net/ipa/gsi.c b/drivers/net/ipa/gsi.c
+index 9ccfa4e..f5f9d34 100644
+--- a/drivers/net/ipa/gsi.c
++++ b/drivers/net/ipa/gsi.c
+@@ -1843,6 +1843,16 @@ static void gsi_modem_channel_halt(struct gsi *gsi, u32 channel_id)
+ 			ret, channel_id);
+ }
+ 
++/* Halt a channel the modem left behind when it crashed */
++void gsi_modem_channel_crash_halt(struct gsi *gsi, u32 channel_id)
++{
++	mutex_lock(&gsi->mutex);
++
++	gsi_modem_channel_halt(gsi, channel_id);
++
++	mutex_unlock(&gsi->mutex);
++}
++
+ /* Enable or disable flow control for a modem GSI TX channel (IPA v4.2+) */
+ void
+ gsi_modem_channel_flow_control(struct gsi *gsi, u32 channel_id, bool enable)
+diff --git a/drivers/net/ipa/gsi.h b/drivers/net/ipa/gsi.h
+index 9d8e05d..f5ec28a 100644
+--- a/drivers/net/ipa/gsi.h
++++ b/drivers/net/ipa/gsi.h
+@@ -198,6 +198,13 @@ int gsi_channel_start(struct gsi *gsi, u32 channel_id);
+  */
+ int gsi_channel_stop(struct gsi *gsi, u32 channel_id);
+ 
++/**
++ * gsi_modem_channel_crash_halt() - Halt a modem channel after a modem crash
++ * @gsi:	GSI pointer returned by gsi_setup()
++ * @channel_id:	Modem channel to halt
++ */
++void gsi_modem_channel_crash_halt(struct gsi *gsi, u32 channel_id);
++
+ /**
+  * gsi_modem_channel_flow_control() - Set channel flow control state (IPA v4.2+)
+  * @gsi:	GSI pointer returned by gsi_setup()
+diff --git a/drivers/net/ipa/ipa_endpoint.c b/drivers/net/ipa/ipa_endpoint.c
+index 5d62d98..31782b6 100644
+--- a/drivers/net/ipa/ipa_endpoint.c
++++ b/drivers/net/ipa/ipa_endpoint.c
+@@ -1170,6 +1170,24 @@ void ipa_endpoint_modem_hol_block_clear_all(struct ipa *ipa)
+ 	}
+ }
+ 
++/* The GSI channels of a crashed modem can keep sending packets.  Once the
++ * AP stops receiving, these block the pipeline, and the next command that
++ * waits for it to drain never completes.  The restarted modem can also fail
++ * to initialize a channel that was left running.
++ */
++void ipa_endpoint_modem_halt_all(struct ipa *ipa)
++{
++	u32 endpoint_id = 0;
++
++	while (endpoint_id < ipa->endpoint_count) {
++		struct ipa_endpoint *endpoint = &ipa->endpoint[endpoint_id++];
++
++		if (endpoint->ee_id == GSI_EE_MODEM)
++			gsi_modem_channel_crash_halt(&ipa->gsi,
++						     endpoint->channel_id);
++	}
++}
++
+ static void ipa_endpoint_init_deaggr(struct ipa_endpoint *endpoint)
+ {
+ 	u32 endpoint_id = endpoint->endpoint_id;
+diff --git a/drivers/net/ipa/ipa_endpoint.h b/drivers/net/ipa/ipa_endpoint.h
+index cec9bf3..dd45040 100644
+--- a/drivers/net/ipa/ipa_endpoint.h
++++ b/drivers/net/ipa/ipa_endpoint.h
+@@ -173,6 +173,8 @@ void ipa_endpoint_modem_hol_block_clear_all(struct ipa *ipa);
+ 
+ void ipa_endpoint_modem_pause_all(struct ipa *ipa, bool enable);
+ 
++void ipa_endpoint_modem_halt_all(struct ipa *ipa);
++
+ int ipa_endpoint_modem_exception_reset_all(struct ipa *ipa);
+ 
+ int ipa_endpoint_skb_tx(struct ipa_endpoint *endpoint, struct sk_buff *skb);
+diff --git a/drivers/net/ipa/ipa_modem.c b/drivers/net/ipa/ipa_modem.c
+index e7911a5..50108ac 100644
+--- a/drivers/net/ipa/ipa_modem.c
++++ b/drivers/net/ipa/ipa_modem.c
+@@ -435,6 +435,10 @@ static void ipa_modem_crashed(struct ipa *ipa)
+ 
+ 	ipa_endpoint_modem_pause_all(ipa, false);
+ 
++	/* Only needed (and tested) for IPA v4.1 so far */
++	if (ipa->version == IPA_VERSION_4_1)
++		ipa_endpoint_modem_halt_all(ipa);
++
+ 	ret = ipa_modem_stop(ipa);
+ 	if (ret)
+ 		dev_err(dev, "error %d stopping modem\n", ret);
+-- 
+2.49.1
+

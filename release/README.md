@@ -1,4 +1,4 @@
-# Nura on the LG G8x ThinQ: charger safety fix, charging screen
+# Nura on the LG G8x ThinQ: modem crash after sleep fixed
 
 Images and packages built by GitHub Actions from
 https://github.com/gauravsuman007/nura-g8x (`.github/workflows/images.yml`).
@@ -16,7 +16,18 @@ G8x). Update soon. Until then, do not leave the phone charging unattended. If
 the screen or back cover lifts, or the phone swells or gets unusually hot,
 unplug it and stop using it.
 
-## New in this release (kernel r18, tweaks r49)
+## New in this release (kernel r19, tweaks r50)
+
+- **Modem crash just after waking fixed.** It took Wi-Fi and mobile data down
+  and could freeze or reset the phone. 340 sleep cycles without one, where
+  most test runs used to crash within 10. In 100 of 100 wake-ups Wi-Fi reconnected,
+  typically in 3.3 s.
+- **Faster recovery** if the modem still crashes: Wi-Fi is restarted as soon as
+  the modem is back (8 and 12 s in two test crashes).
+- **Mobile data driver:** fixes an endless interrupt loop, which probably also
+  caused restarts that froze, and data going dead until a restart.
+
+## From the previous release (kernel r18, tweaks r49)
 
 - **Charger safety fix** (above).
 - **Assistant as power key:** no press delay by default (a saved setting is kept;
@@ -44,9 +55,9 @@ unplug it and stop using it.
   the tweaks package, so the system packages are no longer pinned. `nura-update`
   fixes: the battery check, and packages installed from files update again.
 
-Known issues: just after waking from sleep, the modem firmware can crash,
-storage can hang or a CPU can lock up (intermittent, cause unknown); sleep was
-not retested for this release. 4G calls (VoLTE) do not work. A system upgrade
+Known issues: cameras can stop delivering pictures after sleep
+(intermittent). If the modem crashes, storage can hang or a CPU can lock up
+afterwards. 4G calls (VoLTE) do not work. A system upgrade
 that rebuilds the boot image (kernel or initramfs) is written to the boot
 partition without a boot test or automatic rollback.
 

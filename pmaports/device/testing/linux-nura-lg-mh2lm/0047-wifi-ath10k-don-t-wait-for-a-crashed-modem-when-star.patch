@@ -1,0 +1,130 @@
+From c2ca6c7fdbdf2aa234b6851d70ddb9057a514e93 Mon Sep 17 00:00:00 2001
+From: Nura G8x <nura-g8x@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 14:05:48 +0000
+Subject: [PATCH 47/48] wifi: ath10k: don't wait for a crashed modem when
+ starting
+
+ath10k_start() runs with RTNL held and waits up to 30 seconds for the
+WLAN firmware to answer the configuration and mode requests. The firmware
+is part of the modem on WCN3990. If the modem crashes in between, no
+answer comes, but the modem recovery is blocked as well: IPA's crash
+handler unregisters its netdev and needs RTNL. All that time the crashed
+modem is neither shut down nor restarted. On SM8150 (LG G8X) this ended
+in hung tasks or a CPU hard lockup.
+
+Mark the crash in the SSR notifier, run it before IPA's, and stop waiting
+when it is set. The start then fails right away and the modem recovers in
+about 0.5 s instead of after 30 s.
+
+Seen when the modem crashed 0.85 s after a resume, while Wi-Fi was being
+turned back on.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ drivers/net/wireless/ath/ath10k/qmi.c  | 31 ++++++++++++++++++++++++--
+ drivers/net/wireless/ath/ath10k/snoc.c |  6 +++++
+ drivers/net/wireless/ath/ath10k/snoc.h |  1 +
+ 3 files changed, 36 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/net/wireless/ath/ath10k/qmi.c b/drivers/net/wireless/ath/ath10k/qmi.c
+index cfaea77..f935821 100644
+--- a/drivers/net/wireless/ath/ath10k/qmi.c
++++ b/drivers/net/wireless/ath/ath10k/qmi.c
+@@ -381,6 +381,33 @@ static int ath10k_qmi_send_cal_report_req(struct ath10k_qmi *qmi)
+ 	return ret;
+ }
+ 
++/* Wait for a response needed to start the device. The caller holds RTNL, which
++ * the modem recovery needs as well (IPA unregisters its netdev), so don't wait
++ * for a modem that has crashed: that would block its recovery until the
++ * timeout.
++ */
++static int ath10k_qmi_start_txn_wait(struct ath10k *ar, struct qmi_txn *txn)
++{
++	struct ath10k_snoc *ar_snoc = ath10k_snoc_priv(ar);
++	unsigned long timeout = jiffies + ATH10K_QMI_TIMEOUT * HZ;
++
++	while (!wait_for_completion_timeout(&txn->completion, HZ / 20)) {
++		if (test_bit(ATH10K_SNOC_FLAG_MODEM_CRASHED, &ar_snoc->flags)) {
++			qmi_txn_cancel(txn);
++			return -ESHUTDOWN;
++		}
++		if (time_after(jiffies, timeout)) {
++			qmi_txn_cancel(txn);
++			return -ETIMEDOUT;
++		}
++	}
++
++	/* Completed: put the completion back for qmi_txn_wait() to consume */
++	complete(&txn->completion);
++
++	return qmi_txn_wait(txn, HZ);
++}
++
+ static int
+ ath10k_qmi_mode_send_sync_msg(struct ath10k *ar, enum wlfw_driver_mode_enum_v01 mode)
+ {
+@@ -411,7 +438,7 @@ ath10k_qmi_mode_send_sync_msg(struct ath10k *ar, enum wlfw_driver_mode_enum_v01
+ 		goto out;
+ 	}
+ 
+-	ret = qmi_txn_wait(&txn, ATH10K_QMI_TIMEOUT * HZ);
++	ret = ath10k_qmi_start_txn_wait(ar, &txn);
+ 	if (ret < 0)
+ 		goto out;
+ 
+@@ -497,7 +524,7 @@ ath10k_qmi_cfg_send_sync_msg(struct ath10k *ar,
+ 		goto out;
+ 	}
+ 
+-	ret = qmi_txn_wait(&txn, ATH10K_QMI_TIMEOUT * HZ);
++	ret = ath10k_qmi_start_txn_wait(ar, &txn);
+ 	if (ret < 0)
+ 		goto out;
+ 
+diff --git a/drivers/net/wireless/ath/ath10k/snoc.c b/drivers/net/wireless/ath/ath10k/snoc.c
+index 552dbf8..4d2b3de 100644
+--- a/drivers/net/wireless/ath/ath10k/snoc.c
++++ b/drivers/net/wireless/ath/ath10k/snoc.c
+@@ -1558,6 +1558,7 @@ static int ath10k_snoc_modem_notify(struct notifier_block *nb, unsigned long act
+ 	switch (action) {
+ 	case QCOM_SSR_BEFORE_POWERUP:
+ 		ath10k_dbg(ar, ATH10K_DBG_SNOC, "received modem starting event\n");
++		clear_bit(ATH10K_SNOC_FLAG_MODEM_CRASHED, &ar_snoc->flags);
+ 		clear_bit(ATH10K_SNOC_FLAG_MODEM_STOPPED, &ar_snoc->flags);
+ 		break;
+ 
+@@ -1572,6 +1573,9 @@ static int ath10k_snoc_modem_notify(struct notifier_block *nb, unsigned long act
+ 			set_bit(ATH10K_SNOC_FLAG_MODEM_STOPPED, &ar_snoc->flags);
+ 		else
+ 			clear_bit(ATH10K_SNOC_FLAG_MODEM_STOPPED, &ar_snoc->flags);
++		/* Ends a start in progress, see ath10k_qmi_start_txn_wait() */
++		if (notify_data->crashed)
++			set_bit(ATH10K_SNOC_FLAG_MODEM_CRASHED, &ar_snoc->flags);
+ 		break;
+ 
+ 	case QCOM_SSR_AFTER_SHUTDOWN:
+@@ -1593,6 +1597,8 @@ static int ath10k_modem_init(struct ath10k *ar)
+ 	int ret;
+ 
+ 	ar_snoc->nb.notifier_call = ath10k_snoc_modem_notify;
++	/* Before IPA, whose handler waits for RTNL: a start in progress holds it */
++	ar_snoc->nb.priority = 1;
+ 
+ 	notifier = qcom_register_ssr_notifier("mpss", &ar_snoc->nb);
+ 	if (IS_ERR(notifier)) {
+diff --git a/drivers/net/wireless/ath/ath10k/snoc.h b/drivers/net/wireless/ath/ath10k/snoc.h
+index 3b84b57..b0a3e57 100644
+--- a/drivers/net/wireless/ath/ath10k/snoc.h
++++ b/drivers/net/wireless/ath/ath10k/snoc.h
+@@ -54,6 +54,7 @@ enum ath10k_snoc_flags {
+ 	ATH10K_SNOC_FLAG_CE_IRQS_ENABLED,
+ 	ATH10K_SNOC_FLAG_FW_READY,
+ 	ATH10K_SNOC_FLAG_CRASHED_RUNNING,
++	ATH10K_SNOC_FLAG_MODEM_CRASHED,
+ };
+ 
+ struct clk_bulk_data;
+-- 
+2.49.1
+

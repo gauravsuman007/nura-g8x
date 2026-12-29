@@ -2599,3 +2599,92 @@ tests/run.sh reached its suspend test and the phone reset
   held" in the journal). Unplug and replug are still untested.
 - `apk add -u <our packages>` would pull ~60 unrelated upgrades;
   `apk add "linux-nura-lg-mh2lm>=7.0.0-r18"` changes only the kernel.
+
+
+## CAUSE FOUND: the endless IPA interrupt loop (2026-12-29, awake tests only)
+
+- LG's IPA driver (`ipa3_process_interrupts`, SM8150) has a comment about our exact symptom: because of "the suspend
+  interrupt HW bug" the enable register must be read again on each pass, "otherwise the while is endless". It masks
+  TX_SUSPEND for 5 ms each time it fires. The mainline driver has no such workaround and reads the enabled mask once.
+- Our hand-made v4.1 data also set `backward_compat` to 0; LG writes 0x39 to that register (BCR) on v4.0/v4.1, and
+  mainline's own v4.1 support (December 2026) has the same bits. The offsets of the SUSPEND registers are fine, so
+  that earlier idea is out. research_notes/fix-ipa.md is wrong that no SUSPEND interrupt is involved on v4.0+.
+- This explains the CPU stuck in `irq/191-ipa`. That it also causes the UFS timeouts and the resume resets is still
+  an inference; the modem firmware watchdog is a separate problem.
+- Measured from RAM boots: unfixed, up to 1314 passes for one interrupt (22585 for 136); with the BCR value alone, always
+  1. The missing BCR value is the cause; the masking is only a safeguard. Sleep is not tested yet.
+- Patches and test plan: plans/kernel-r19/.
+- Lesson: a single-module `make drivers/.../x.ko` can leave the old .ko in place while its error is filtered out. Compare
+  hashes and look for a string of the new code before testing. A RAM boot loads modules from the phone, not the image;
+  an `install` line in modprobe.d that checks for nura.testwd swaps a module for test boots only.
+- Lesson: when mainline lacks a chip version, compare every register the vendor driver writes, not only the tables,
+  and search the vendor source for "WA", "workaround" and "HW bug" near the failing function.
+
+## The weekly upstream check was broken (2026-12-29)
+
+- It failed from 2026-11-23 on; since 2026-11-30 at least because libfprint left pmaports (earlier runs not checked); the version now comes from Alpine's aports.
+- Its libcamera step compared the literal text `9999$_pkgver`, so it could never fail. It now expands the version.
+- Lesson: test a check with an input that must fail, not only with one that passes.
+
+## What survived the loss of `out/` (2026-12-29)
+
+- `out/` disappeared from the Mac between 2026-11-29 and 2026-12-29, cause unknown. Gone with it: the phone's SSH key
+  (`out/sshkey/g8x`), release and RAM-test images, and the prepared upstream series (`out/upstream`).
+- Safe on the external drive: `/Volumes/Data/nura-out/backup` (106 firmware partitions) and `/Volumes/NuraBuild` (kernel
+  tree, build directories, ccache). The scripts in `out/probes` and `out/camtools` are in git.
+- The backup was verified again: all 106 images match `phone.sums`. `mac.sums` is stale for sdf20 and sdf23, which
+  were read again after that list was made; use `phone.sums`.
+- Lesson: files that cannot be regenerated do not belong only in an ignored build folder.
+
+## SOLVED: modem crash after resume = genpd switching the modem's `mss` supply (2026-12-29, patch 0049)
+
+`genpd_resume_noirq` powers on every domain with devices, used or not, and drops the unused ones when resume completes. For the
+modem's proxy domains (`qcom_q6v5_pas`, only needed while it starts) that means RPMh writes to `mss.lvl` while the modem runs, and
+the modem dies 0.3-0.8 s later. Fix: `dev_pm_syscore_device()` on the attached domain devices. Results: `plans/kernel-r19/README.md`.
+- rpmhpd sends a write even if the level did not change, so "vote 0 again" was not a valid "do nothing" test: it still crashed and
+  wrongly cleared the rails for a while.
+- Splitting into two "kept" groups misled too: the culprit was in neither. Testing one group alone ("only") against "none" gave a clear answer.
+- `pm_test` (CONFIG_PM_DEBUG) splits a suspend problem into device, late/noirq and SoC stages in a few runs. Use it first next time.
+
+- Final check with the release drivers (`ipa`, `ath10k_snoc`, `qcom_q6v5_pas` modules on the r19 kernel, no debug options): 2 x 100 full
+  sleeps of about 11 s, 0 modem crashes, 0 failed suspends. Total with the fix: 340 cycles. Idle CPU 2.1 % (30 s, once); the
+  6.8 % seen earlier did not come back. Suite: 55 pass, 3 fail (battery 62 % against the 60 % limit; front and wide camera).
+- Cameras are not a regression of 0049: `devtools/camera-reopen.sh` on fresh boots 0 bad of 144 captures with it, 1 of about 90 on r18
+  (one r18 run stopped after 6 of 24 rounds, reason unknown). After 10 sleeps: 0 of 72, then 8 of 30, all three cameras. That is
+  the known open hang after sleep.
+- Sound card missing in 1 of 50 logged test boots (SLIMbus start race, open).
+- `nura-wifi-sleep retry` (tweaks r50): after a modem crash the Wi-Fi radio is reset as soon as the modem is back. Two timed
+  recoveries: 8 s and 12 s (13 s with the first version). It never had to act in the 100 cycles checked.
+
+How it was narrowed down (same day):
+
+Fresh RAM boot per run, stop at the first modem crash, at most 20 cycles of 6 s (`out/r19/ab/`, git-ignored).
+
+| Condition | Result |
+|---|---|
+| normal sleep, radio on | crash at cycle 1, 1, 1, 1, 10; one run lost contact in cycle 11, one with a GPU hang and CPU lockup before any result |
+| Wi-Fi off | crash at cycle 1, 1 |
+| r18 `ipa` and `ath10k_snoc` | crash at cycle 2, 6 (so not caused by patches 0044-0048) |
+| radio on, data connection down | crash at cycle 5 |
+| radio off (`nmcli radio wwan off`) | 20 + 20 clean |
+| `pm_test=devices` (devices suspended 5 s, no late/noirq phase, no CPU sleep), radio on | 20 + 20 + 20 clean |
+| `ipa` not loaded | 20 clean, but ModemManager then has no modem, so the radio was probably off: proves nothing |
+
+- `pm_test=platform` (adds the late/noirq device phase, CPUs stay on): crash at cycle 3, 3, 1, 3, 1, 1, 1 and two resets.
+  So the trigger is in late/noirq suspend or its resume; SoC/CPU deep sleep is not needed.
+- Ruled out by trace or test: smp2p (no message in any traced cycle); the rail pulse genpd makes on resume (cx, mx, mss,
+  lcx, lmx 0 > lowest > 0 because `genpd_resume_noirq` powers on unused domains): with it "skipped", 3 of 3 runs still failed
+  (WRONG conclusion, see above: the skip still wrote 0 to `mss`).
+- The modem dies 0.9-1.3 s after noirq resume, not during sleep.
+- The IPA loop fix (0044) does not cure this crash. A dead GSI (`GSI status 0x0`) follows the modem crash, it is not the cause.
+- 0047 + 0048 fixed the hangs seen with forced crashes (25/25), but a natural crash still ended in a hard LOCKUP of CPU7
+  after modem recovery (four times by now). With step markers in `ipa_modem_crashed()`: the handler completes, so it is not the
+  place that hangs. In the two marked cases UFS then stops answering (`pwr ctrl cmd 0x18 ... completion timeout`) and a
+  CPU locks up. Modem, UFS and GPU failing together after one resume suggests a shared cause. Open.
+- Reboot freeze: trace shows `kernel_restart` > `platform_shutdown` > `ipa_remove` > `free_irq` > `__synchronize_irq`
+  waiting forever for the IPA interrupt handler (flashed r18). Fits the TX_SUSPEND loop that 0045 fixes (inferred; reboots
+  with 0045 not tested yet).
+- Test traps: the raw reboot syscall takes the disk offline while programs write ("potential data loss", only journals and
+  upower history hit); `devtools/bootloader-reboot.py` now stops the desktop and remounts read-only first. A failed suspend
+  (Bluetooth -110 after 11 s) is retried by systemd after the RTC alarm has already fired, so the phone sleeps until a key
+  press: tests need a second alarm (`systemd-run --timer-property=WakeSystem=true`).

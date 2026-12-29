@@ -6,7 +6,7 @@
 _flavor="nura-lg-mh2lm"
 pkgname=linux-$_flavor
 pkgver=7.0.0
-pkgrel=18
+pkgrel=19
 pkgdesc="Mainline kernel for the LG G8x ThinQ (SM8150) with Nura G8x drivers"
 arch="aarch64"
 _carch="arm64"
@@ -79,6 +79,12 @@ source="
 	0041-wifi-ath10k-snoc-bring-Wi-Fi-back-after-a-modem-rest.patch
 	0042-power-supply-qcom-discharge-a-battery-that-is-above-.patch
 	0043-power-supply-qcom_smbx-use-the-SMB5-voltage-and-curr.patch
+	0044-net-ipa-v4.1-set-the-backward-compatibility-bits.patch
+	0045-net-ipa-keep-a-stuck-TX_SUSPEND-interrupt-from-locki.patch
+	0046-net-ipa-fix-stalled-modem-TX-queue-after-runtime-res.patch
+	0047-wifi-ath10k-don-t-wait-for-a-crashed-modem-when-star.patch
+	0048-net-ipa-halt-the-modem-s-GSI-channels-when-the-modem.patch
+	0049-remoteproc-qcom-pas-leave-the-proxy-power-domains-al.patch
 	config-$_flavor.$arch
 "
 builddir="$srcdir/linux-$_tag"
@@ -153,5 +159,11 @@ e74d8d531d007c826ca01f95b0dc1c3068ab30dbb261358978e9238a53789a6245408ec9b718e2e0
 e30321a98e5fc8b749f6c625866aca9edee76dba8a19c5f15d874c46963aae5cb97deb0d61ba8b2987ae737371e3f0ccc06aedee284eaa5cf2a2da3aacb7e86a  0041-wifi-ath10k-snoc-bring-Wi-Fi-back-after-a-modem-rest.patch
 e64a9b4b8d40634b4ec291d6a343358f126faae21093dddaef9fcd43a523479b8640b95759b71a3b6708ea3526115e905fc5193614bfff9411d6edb3ea6c99e0  0042-power-supply-qcom-discharge-a-battery-that-is-above-.patch
 300d2cb97ce94f08314b1ac9ee216306defcb39ce7885e51cc95d2314c93539c5c32078680e6a87a57ab3d30cf2da98d9efc42cec90df8b0f9fe9f3813dcb416  0043-power-supply-qcom_smbx-use-the-SMB5-voltage-and-curr.patch
+0f72393bdbbced687db490999681e3d54aa37a8dd9e842d14ca5bfe4fbd552b09b0d9e1bf1871962efde4e676758b69c95e5e938606ad85bb39eeb5c2942e247  0044-net-ipa-v4.1-set-the-backward-compatibility-bits.patch
+7aa477e181b7cc02946cc1108ce6266280bfa9cf43020f34fd5929c893b5ec2234d9bd2905afd99a85529c3e63a0b7bdb21fbc2eedcee7bf278c453f8531f65f  0045-net-ipa-keep-a-stuck-TX_SUSPEND-interrupt-from-locki.patch
+1b74f6db38d599ee2366b21c3797789241dd895b560e44c7172f47c591fbfe1b8b33887f733ce1efcadbb4040d7000f6d8550116f39e41e9655f2cff87c07484  0046-net-ipa-fix-stalled-modem-TX-queue-after-runtime-res.patch
+f8bdec2d7092b87bde6976294314cf3adc8beaf355a3451d90a221eb4e5b14a021e27fc244b8564e0b5aebf2cd4d0f53d3ad11781363b7ad8ecfcce93f34c641  0047-wifi-ath10k-don-t-wait-for-a-crashed-modem-when-star.patch
+e961a2c8aea963aa4fcb58091fe221a33b84a1b411d1436e3e76b2a92ed89ab7ddbf808d3d1226ee0a32d6eecd6a44b299318dc509e06321e87cfb021b4c9044  0048-net-ipa-halt-the-modem-s-GSI-channels-when-the-modem.patch
+bc5028a1793cf5b65c9bb3edb9f94830837841aeea855f9b89b3c3be7ee7c7e071f4295439ed08bb7d0318c15335e3f45410086b0034f805d74fdb7d1560bf1b  0049-remoteproc-qcom-pas-leave-the-proxy-power-domains-al.patch
 1ddfcd947200ac0b571ae05b9fdd8433b5c3001a38ae6db292fbf343407de0a727dc6acdb249d9807df9f1d6389154ab416db93a82c262ec6b43b0453bcb2bcc  config-nura-lg-mh2lm.aarch64
 "

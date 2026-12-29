@@ -90,6 +90,35 @@ post)
 		iw phy $PHY wowlan disable >/dev/null 2>&1
 	fi
 	rfkill unblock wlan
+	systemd-run -q --collect --unit=nura-wifi-retry "$0" retry >/dev/null 2>&1
+	;;
+retry)
+	# The modem can crash right after a resume, while Wi-Fi is starting. The
+	# start fails then and neither NetworkManager nor wpa_supplicant tries
+	# again; turning the radio off and on does. Do that as soon as the modem
+	# is back, or after 6 s if Wi-Fi is down for another reason.
+	n=0; t=0
+	while [ $n -lt 3 ] && [ $t -lt 30 ]; do
+		sleep 0.5; t=$((t+1))
+		rfkill list wlan | grep -q "Soft blocked: yes" && break
+		[ "$(systemctl is-active systemd-suspend.service)" = activating ] && break
+		if ip link show $IF 2>/dev/null | grep -q "[<,]UP[,>]"; then
+			[ $t -ge 12 ] && break
+			continue
+		fi
+		last=$(dmesg | sed -n '/PM: suspend exit/h;/PM: suspend exit/!H;${x;p;}' |
+			grep -E "crash detected in modem|remote processor modem is now up" | tail -n 1)
+		case $last in
+		*"crash detected"*) continue ;;	# still restarting
+		*"now up"*) [ $n -gt 0 ] && [ $t -lt 12 ] && continue ;;
+		*) [ $t -lt 12 ] && continue ;;
+		esac
+		n=$((n+1)); t=0
+		logger -t nura-wifi-sleep "Wi-Fi did not start after resume, trying again ($n)"
+		rfkill block wlan
+		sleep 0.3
+		rfkill unblock wlan
+	done
 	;;
 esac
 exit 0

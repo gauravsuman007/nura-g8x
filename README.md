@@ -69,11 +69,12 @@ a report to Documents.
   reset). A rare modem firmware watchdog at suspend entry is not explained;
   r13 recovers a modem crash instead of resetting the phone (tested with
   injected crashes).
-- **Crashes just after waking are still open** (seen with r16 even with Wi-Fi
-  standby off): a modem firmware crash, a storage hang, or a locked-up CPU.
-  The last two can freeze or reset the phone. They are intermittent and the
-  cause is unknown. Kernel r17 fixes one effect: Wi-Fi no
-  longer stays dead until a reboot after the modem restarts.
+- **Modem crash just after waking: fixed in kernel r19** (patch 0049). Linux
+  switched the modem's own power supply on and off in every resume. 340 sleep
+  cycles without a modem crash; before, most test runs crashed within 10.
+  If the modem crashes for another reason, storage can still hang or a CPU
+  lock up afterwards, which freezes or resets the phone.
+- **Cameras can stop delivering pictures after sleep** (intermittent, open).
 - **Wi-Fi standby is off by default** (tweaks r38; the upgrade switches it off
   once). With Wi-Fi kept up during suspend, the WCN3990 firmware can hang on
   wake-up and crash the modem; a second suspend during the recovery can

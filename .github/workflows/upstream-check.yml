@@ -17,7 +17,9 @@ jobs:
         run: |
           set -e
           A=../pmaports/temp/libcamera/APKBUILD
-          ver=$(sed -n 's/^pkgver=//p' $A)
+          # pkgver is 9999$_pkgver: expand it, or the comparison below means nothing
+          ver=$(sed -n 's/^pkgver=//p' $A | sed "s/\$_pkgver/$(sed -n 's/^_pkgver=//p' $A)/")
+          case $ver in *[!0-9.]*|"") echo "::error::cannot read the libcamera version ($ver)"; exit 1;; esac
           pin=$(grep -o 'libcamera<[0-9.]*' pmaports/device/testing/nura-g8x-tweaks/APKBUILD | cut -d'<' -f2)
           echo "upstream libcamera $ver, G8x pin allows below $pin"
           [ "$(printf '%s\n%s\n' "$ver" "$pin" | sort -V | head -1)" = "$ver" ] && [ "$ver" != "$pin" ] \
@@ -30,7 +32,7 @@ jobs:
         run: |
           set -e
           git clone -q --depth 1 --filter=blob:none --sparse https://github.com/alpinelinux/aports.git ../aports
-          git -C ../aports sparse-checkout set community/libqmi community/modemmanager community/q6voiced community/gnome-control-center
+          git -C ../aports sparse-checkout set community/libqmi community/modemmanager community/q6voiced community/gnome-control-center community/libfprint
           A=pmaports/device/testing/nura-g8x-tweaks/APKBUILD
           check() { # name, ours, Alpine's
             echo "private $1 $2, Alpine $3"
@@ -42,9 +44,12 @@ jobs:
           python3 pmaports/patch-modem.py ../pmaports ../aports pmaports \
             || { echo "::error::gnome-control-center aport changed: patch-modem.py no longer applies"; exit 1; }
       - name: libfprint version
+        # postmarketOS dropped its libfprint fork; the phones now get Alpine's package.
         run: |
+          set -e
           want=$(sed -n 's/^_fpver=//p' pmaports/device/testing/nura-g8x-tweaks/APKBUILD)
-          have=$(sed -n 's/^pkgver=//p' ../pmaports/main/libfprint/APKBUILD 2>/dev/null || sed -n 's/^pkgver=//p' ../pmaports/community/libfprint/APKBUILD)
+          have=$(sed -n 's/^pkgver=//p' ../aports/community/libfprint/APKBUILD)
+          [ -n "$want" ] && [ -n "$have" ] || { echo "::error::libfprint version not found"; exit 1; }
           echo "private libfprint $want, upstream libfprint $have"
           [ "$want" = "$have" ] || echo "::warning::upstream libfprint is $have, the G8x private copy is $want: check the egis_et713 driver still builds against fprintd"
       - name: Kernel base
