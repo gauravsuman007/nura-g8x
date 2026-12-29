@@ -124,7 +124,11 @@ jobs:
             printf 'PACKAGER_PRIVKEY="/home/pmos/.abuild/nura-g8x-2026.rsa"\n' > "$WORK/config_abuild/abuild.conf"
             chmod 600 "$WORK/config_abuild/nura-g8x-2026.rsa"
             sudo chown -R 12345:12345 "$WORK/config_abuild"
-            echo "publish=true" >> "$GITHUB_OUTPUT"
+            # only a release tag may update the public repository; a manual run is a test build
+            case $GITHUB_REF in
+              refs/tags/v*) echo "publish=true" >> "$GITHUB_OUTPUT" ;;
+              *) echo "publish=false" >> "$GITHUB_OUTPUT"; echo "::notice::test build: repository not published" ;;
+            esac
           else
             echo "publish=false" >> "$GITHUB_OUTPUT"
             echo "::warning::APK_SIGNING_KEY secret missing: packages signed with a throwaway key, repository not published"
