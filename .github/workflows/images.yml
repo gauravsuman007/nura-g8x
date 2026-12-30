@@ -105,6 +105,8 @@ jobs:
         # uid 12345 (pmos) inside its chroot ("ccache: Permission denied")
         run: |
           mkdir -p "$WORK/cache_ccache_aarch64" "$WORK/cache_distfiles"
+          # a cached package list can name files the mirror has already replaced (HTTP 404): fetch it again
+          sudo find "$WORK" -maxdepth 2 -path '*/cache_apk_*' -name 'APKINDEX*' -print -delete
           sudo chown -R 12345:12345 "$WORK/cache_ccache_aarch64" "$WORK/cache_distfiles"
 
       - name: Package signing key
